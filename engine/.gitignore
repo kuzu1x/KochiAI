@@ -1,0 +1,16 @@
+# Secrets — never commit
+.env
+
+# Raw API fixtures (real player data — keep local, not in git)
+fixtures/*.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/

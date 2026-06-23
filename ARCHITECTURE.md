@@ -1,0 +1,396 @@
+# ARCHITECTURE.md
+
+> **Status:** v1 (prototype). This file is the single source of truth for *what the
+> system is and how the pieces fit*. If a change alters a contract defined here
+> (data model, the Match Digest schema, an API shape, a tier boundary), the change
+> **must** update this file in the same commit. No silent contract drift.
+
+> **Working codename:** `RIFT_COACH` — rename before first real commit.
+
+---
+
+## 1. North star
+
+An honest AI League of Legends coach for players who genuinely want to climb.
+You connect your Riot ID, it reads your actual ranked games, and it tells you — in
+plain, specific, rank-appropriate terms — what you're doing wrong, what to fix
+first, and how to fix it. It remembers your weaknesses across sessions and tracks
+whether you're actually improving.
+
+It is **not** a stats dashboard. The interface is a chat window. The value is the
+diagnosis and the plan, not a wall of graphs.
+
+**The product test (the M1 gate):** if a session with the coach isn't clearly more
+useful than pasting a match into a general chatbot, the product has failed and we
+stop and fix the engine before building anything else.
+
+---
+
+## 2. What v1 is (and isn't)
+
+### In scope
+- **Rank scope: Iron–Gold only** (largest slice of the ladder; keeps the KB bounded and
+  curatable, and matches where the builder + first users actually play).
+- Connect by **Riot ID** (`gameName#tagLine`) — manual entry, no login to Riot.
+- Pull the player's recent **ranked** matches + per-match **timeline**.
+- Extract a structured **Match Digest** (the objective truth of what happened).
+- A **coaching engine** that answers a limited number of questions per game,
+  honestly and specifically, and proposes 1–3 concrete things to work on.
+- A clean **chat UI**.
+- **Quota enforcement** (free tier = limited matches/questions). Non-negotiable from
+  day one — it's both a product boundary and a Riot rate-limit safety valve.
+- Per-player **memory**: recurring mistakes, goals set, progress.
+
+### Explicitly out of v1 (focus discipline + policy safety)
+- ❌ Live / in-game overlays — both a build distraction and a Riot policy minefield
+  (the "no competitive-edge info not in the client" rule applies to live data).
+- ❌ Live billing — can't legally charge on a dev/personal key (see §8). Billing is
+  *designed for* but gated behind production approval.
+- ❌ Riot Sign-On (RSO) OAuth — requires a production key. v1 uses manual Riot ID.
+- ❌ Fine-tuned / custom-trained model — base model + RAG + prompt is the v1 engine.
+- ❌ Multi-game (Valorant / TFT) — LoL only.
+- ❌ Native mobile app — responsive web only.
+- ❌ Social / leaderboards / teams.
+- ❌ Heavy historical-trend dashboards — that's the "LoL stats page" we're *not* building.
+
+---
+
+## 3. Milestones (this sequencing protects focus and matches Riot's approval path)
+
+| Milestone | Key type | Goal | Done when |
+|---|---|---|---|
+| **M1 — Prototype** | Dev/Personal | Prove the data → digest → coaching loop is *good*. Own account + a few friends. | A real player says the advice was sharper and more specific than they'd get elsewhere. **This is the validation gate.** |
+| **M2 — Production app** | Apply for Production | Add RSO login + a real free tier; submit working prototype to Riot. | Riot grants Approved/Acknowledged status. |
+| **M3 — Monetized launch** | Production | Turn on paid tiers (Stripe, via the US-LLC rail). | Free + paid tiers live, quotas enforced per tier. |
+
+Do not build M2/M3 infrastructure before M1 clears its gate.
+
+---
+
+## 4. System components
+
+```
+┌────────────┐   ┌──────────────────────────┐   ┌───────────────────────────────┐
+│  Browser   │──▶│ Next.js web + app layer  │──▶│    Python engine (FastAPI)    │
+│ (chat UI)  │◀──│  auth · sessions · quota │◀──│                               │
+└────────────┘   │  thin chat/coaching API  │   │  Riot Service (KEY LIVES HERE)│
+                 └──────────────────────────┘   │  Match Digest extractor       │
+                                                │  Knowledge / RAG layer        │
+                                                │  LLM orchestration            │
+                                                └───────────────┬───────────────┘
+                                                                │
+                                                   ┌────────────▼────────────┐
+                                                   │   Riot API   ·   LLM     │
+                                                   └─────────────────────────┘
+
+        Postgres (shared: users, riot links, cached digests, conversations, goals, quota)
+        Redis (cache + rate-limit state)
+```
+
+Four layers, hard boundaries:
+1. **Browser / UI** — dumb, stateless; renders the chat and the connect flow.
+2. **Web + app layer (Next.js / TS)** — auth, accounts, sessions, quota enforcement, and
+   a thin API the browser talks to. Proxies coaching requests to the engine. **Never holds
+   the Riot key.**
+3. **Engine (Python / FastAPI)** — the *only* layer that holds the Riot key or runs
+   coaching logic: Riot Service, digest extraction, knowledge/RAG, LLM orchestration.
+4. **External** — Riot API + LLM provider, behind internal interfaces so they can be
+   swapped / rate-limited / cached without touching feature code.
+
+---
+
+## 5. The Riot Service (data layer)
+
+The only part of the system allowed to hold the API key or call Riot directly.
+
+**Endpoints used in v1:**
+- `ACCOUNT-V1` — `by-riot-id/{gameName}/{tagLine}` → `PUUID` (the stable player key).
+- `MATCH-V5` — `by-puuid/{puuid}/ids` → recent match IDs (filter to ranked queues).
+- `MATCH-V5` — `matches/{matchId}` → post-game summary (per-participant final stats).
+- `MATCH-V5` — `matches/{matchId}/timeline` → frame-by-frame events. **This is where
+  death/kill timestamps live.**
+
+**What the timeline gives us** (the raw material for coaching):
+- `CHAMPION_KILL` events: `timestamp`, `position {x,y}`, `killerId`, `victimId`,
+  `assistingParticipantIds`. → every death and kill, when and where.
+- `ELITE_MONSTER_KILL` (dragon/baron/herald), `BUILDING_KILL` (towers), `WARD_PLACED`,
+  `WARD_KILL`, `ITEM_PURCHASED`, `LEVEL_UP`, `SKILL_LEVEL_UP`.
+- `participantFrames` every ~60s: `totalGold`, `xp`, `minionsKilled`,
+  `jungleMinionsKilled`, `position`, `currentGold`. → CS/min, gold & XP diffs vs lane
+  opponent at any minute mark.
+
+**Hard rules (policy + survival):**
+- Key is **server-side only**. Never in client code, never in a committed file, env-injected.
+- **Cache aggressively.** Matches are immutable once finished — cache a digest forever
+  keyed by `matchId`. Never re-fetch a match we've already processed.
+- **Rate-limit governor**: a token-bucket / throttling queue that respects both app and
+  method limits per region, reads the `X-App-Rate-Limit` / `X-Method-Rate-Limit`
+  headers, and backs off on `429` using `Retry-After`. All Riot calls go through it.
+- **Region routing**: platform routing for summoner-style endpoints, regional routing
+  (americas/europe/asia) for MATCH-V5. Store the player's region/cluster.
+
+---
+
+## 6. The Coaching Engine (the "model")
+
+Not a custom-trained model. A four-layer system where the model is one layer:
+
+**Layer 1 — Data (ground truth).**
+The Match Digest: a compact, structured summary of what objectively happened, derived
+from the timeline. This is what gets injected into the model so advice is grounded in
+*this player's actual game*, not vibes.
+
+**Layer 2 — Knowledge (domain expertise).**
+A curated LoL coaching knowledge base, retrieved (RAG) by relevance:
+- Role/lane fundamentals, wave management, trading, recall timing, vision principles.
+- **Rank-specific heuristics** — what matters at Iron is not what matters at Master.
+  The same death means different things at different elos. Advice must be calibrated to
+  the player's rank, not generic.
+- **The ranked-vs-competitive axis** (first-class):
+  - *SoloQ:* climb as an individual — consistency, not int'ing, playing your own win
+    condition, tempo, not depending on coordination you won't get.
+  - *Competitive/scrim:* 5-man coordinated macro off a draft — setups, vision control
+    as a unit, structured objective play.
+  - The coach knows (or asks) which mode applies and adjusts.
+- Patch-aware context where it matters.
+
+**Layer 3 — Reasoning (the LLM).**
+A strong base model behind a **provider-agnostic interface** (so we can swap models or
+route by tier). Driven by a coaching system prompt that enforces the product's soul:
+- Diagnose → prioritize → prescribe. Never a flat list of 10 things.
+- Honest and specific. No flattery, no "good job overall!" padding. If a player is
+  griefing their own games, say so.
+- Rank-appropriate. Don't give Challenger macro to a Silver player who's dying 8 times
+  to the same gank pattern.
+- Cite the evidence from the digest ("you died at 14:32 pushed past river with no
+  vision and your jungler bot-side — that's the third time this game").
+
+**Layer 4 — Memory (the moat).**
+Per-player persistent state: recurring mistakes, goals the coach has set, and whether
+they're improving across sessions. A coach that remembers "you keep over-extending on a
+losing wave" and checks if it got better next game is the thing no general chatbot does.
+
+---
+
+## 6.1 Match Digest schema (v1.0) — the contract
+
+`MatchDigest.digest_json` is the structured object the coach receives. Shape as of
+`digest_schema_version: "1.0"`. When the shape changes, bump the version and update this
+section. **Old cached digests stay readable — the version field tells the engine which
+shape to expect.**
+
+Extracted by `engine/digest_extractor.py → extract_digest()`.
+
+```json
+{
+  "digest_schema_version": "1.0",
+  "match_id": "LA1_…",
+  "puuid": "…",
+  "extracted_at": "<ISO-8601 UTC>",
+
+  "player": {
+    "champion": "Yone",
+    "role": "MIDDLE",          // MIDDLE | TOP | JUNGLE | BOTTOM | UTILITY
+    "team_side": 200,          // 100 = blue, 200 = red
+    "win": false
+  },
+
+  "game": {
+    "duration_s": 2215,
+    "queue_id": 420,           // 420 = ranked solo/duo, 440 = flex
+    "patch": "16.12.788.4269"
+  },
+
+  "box_score": {
+    "kills": 15, "deaths": 11, "assists": 3, "kda": 1.64,
+    "cs_total": 298, "cs_per_min": 8.1,
+    "gold_earned": 18473, "gold_per_min": 500.0,
+    "damage_to_champions": 0,
+    "vision_score": 0, "wards_placed": 0,
+    "control_wards_bought": 0, "wards_killed": 0,
+    "time_dead_s": 392, "time_dead_pct": 17.7,
+    "solo_kills": 0, "first_blood_kill": false
+  },
+
+  // CS/gold/level at minute marks (keys are strings "5","10","15","20","25")
+  "benchmarks": {
+    "5":  { "cs": 35, "cs_rate": 7.0, "total_gold": 1947,  "level": 6  },
+    "10": { "cs": 70, "cs_rate": 7.0, "total_gold": 4464,  "level": 8  },
+    "15": { "cs": 99, "cs_rate": 6.6, "total_gold": 6830,  "level": 11 },
+    "20": { "cs": 143,"cs_rate": 7.2, "total_gold": 10255, "level": 13 },
+    "25": { "cs": 199,"cs_rate": 8.0, "total_gold": 12317, "level": 15 }
+  },
+
+  // Gold/CS/level diff vs lane opponent. null if role unresolved.
+  "lane_diff": {
+    "opponent_champion": "Lux",
+    "diffs": {
+      "10": { "cs_diff": 13, "gold_diff": 1251, "level_diff": 0 },
+      "15": { "cs_diff": 22, "gold_diff": 2308, "level_diff": 1 },
+      "20": { "cs_diff": 38, "gold_diff": 4137, "level_diff": 1 }
+    }
+  },
+
+  // One entry per death — the primary coaching signal.
+  "death_log": [
+    {
+      "timestamp_s": 304,
+      "minute": "5:04",
+      "killer_champion": "Warwick",
+      "killer_participant_id": 2,
+      "assist_champions": [],
+      "position": { "x": 8231, "y": 7839 },
+      "zone": "river",            // own_base | own_half | river | enemy_half | enemy_base
+      "seconds_after_own_kill": 7,// null if NOT a post-kill death
+      "kill_streak_going_in": 1,  // kills since last death (before this one)
+      "deaths_to_killer_by_now": 1// cumulative deaths to this champion up to this point
+    }
+    // … one entry per death
+  ],
+
+  // One entry per kill.
+  "kill_log": [
+    {
+      "timestamp_s": 297,
+      "minute": "4:57",
+      "victim_champion": "Lux",
+      "assist_count": 0,
+      "position": { "x": 6054, "y": 6294 },
+      "zone": "river"
+    }
+  ],
+
+  "objectives": {
+    "first_blood_kill": false,
+    "dragons_participated": 0,
+    "barons_participated": 0,
+    "towers_participated": 0,
+    "inhibitors_participated": 0,
+    "team_dragons": 0,
+    "team_barons": 0
+  },
+
+  // Pre-computed pattern flags — the coach reads these directly.
+  "patterns": {
+    "post_kill_deaths": {
+      "count": 4,
+      "events": [
+        { "minute": "5:04", "seconds_after_kill": 7,
+          "killer": "Warwick", "streak_lost": 1 }
+        // …
+      ]
+    },
+    "deaths_by_zone": {
+      "river": 4, "enemy_half": 6, "own_half": 1
+    },
+    "repeat_killer": {
+      "champion": "Warwick", "count": 6, "adapted": false
+    },
+    "max_kill_streak_before_death": 4,
+    "deaths_in_enemy_territory_pct": 55
+  }
+}
+```
+
+**Zone classification (`engine/digest_extractor.py → _classify_zone`):**
+- `own_base` — within 3 000 map-units of own nexus
+- `own_half` — closer to own nexus than enemy nexus; not base or river
+- `river` — within 2 000 units of map center (7 500, 7 500)
+- `enemy_half` — closer to enemy nexus; not base or river
+- `enemy_base` — within 3 000 units of enemy nexus
+
+**`adapted` flag (repeat_killer):** `true` if deaths by that champion fell in the second
+half of the game vs the first (player recognized and adjusted). `false` = no adaptation.
+
+---
+
+## 7. Data model (v1, minimal)
+
+```
+User            id, email, auth, created_at, tier
+RiotLink        user_id, puuid, game_name, tag_line, region, verified
+MatchDigest     match_id (pk), puuid, queue, champion, role, win,
+                digest_json (the structured §6.1 summary), created_at   ← cached forever
+Conversation    id, user_id, match_id (nullable), created_at
+Message         id, conversation_id, role, content, created_at
+Goal            id, user_id, label, source_match_id, status, created_at, resolved_at
+QuotaCounter    user_id, period, matches_analyzed, questions_asked      ← tier enforcement
+```
+
+`MatchDigest.digest_json` is a **versioned schema** (`digest_schema_version`). When the
+digest shape changes, bump the version and update this file — old cached digests stay
+readable.
+
+---
+
+## 8. Tiers (designed for, gated until M3)
+
+A **free tier is mandatory** under Riot policy. Tiers differ by depth and volume, not by
+unlocking the product.
+
+| | Free (required) | Mid | Pro |
+|---|---|---|---|
+| Matches analyzed | 1–3 / period | more | full recent history |
+| Questions / match | small N | higher | high / soft |
+| Digest depth | core events | + benchmarks | + matchup/champ-pool context |
+| Memory & goals | basic | persistent + weekly review | long-term dev plan |
+| Model routing | base | base | priority/stronger |
+
+Quota enforcement lives in the backend from v1 even though everyone's on free —
+swapping in paid limits at M3 is then a config change, not a refactor.
+
+**Billing (M3):** Stripe subscriptions. Reuse the **US-LLC → Stripe** path already
+mapped for the pet-gadget store. No crypto, ever (Riot policy).
+
+---
+
+## 9. Tech stack (confirmed — hybrid)
+
+The web/app layer and the engine have different needs, so they're split. This keeps the
+chat UI fast and easy to build while giving the coaching/data layer the right tools — and
+it makes a clean seam for dividing work across agents.
+
+- **Web + app layer — Next.js (App Router) + TypeScript.**
+  Chat UI, account/auth (NextAuth), sessions, quota gate, billing later, and a thin app
+  API the browser talks to. Where "easy to build, looks good, handles accounts/passwords
+  cleanly" lives. Deploys to Vercel.
+
+- **Engine — Python (FastAPI).**
+  Riot Service (proxy + cache + rate-limit governor), Match Digest extraction (pandas/numpy
+  over timeline frames), knowledge/RAG layer, LLM orchestration. The "rigorous backend +
+  special context," and the right home to grow embeddings / fine-tuning later without a
+  rewrite.
+
+- **Boundary:** Browser → Next.js → Python engine (internal API). The browser never
+  touches the engine directly. **The Riot API key and all coaching logic live in the
+  Python service**, never in the web layer or the client.
+
+- **DB:** Postgres (Supabase or Neon) — shared by both layers.
+- **Cache / rate-limit state:** Redis (or a Postgres table for v1).
+- **LLM:** provider-agnostic `LLMProvider` interface; **default v0.1 model: Gemini Flash**
+  (cheap/fast, strong when grounded), route stronger models for paid tiers later. The coach
+  **reasons over grounded context** (player data + KB), never parametric recall. Google-search
+  grounding is a narrow, billed tool reserved for patch/meta freshness — off by default. See
+  `engine/KNOWLEDGE_BASE.md`.
+- **Knowledge base:** a vector store queried via RAG (the §6 Layer-2 "Knowledge" layer).
+  Authored upstream (NotebookLM as refinery), stored/queried by the engine. Not NotebookLM at
+  runtime.
+- **App auth:** NextAuth (email/OAuth) in the web layer — *app* login, separate from Riot.
+- **Deploy:** Vercel (web) + a container host for the Python engine + managed Postgres.
+- **Billing (M3):** Stripe, via the US-LLC rail.
+
+**Agent split maps onto the seam:** Codex owns the Next.js web layer; Claude Code + Qwen
+own the Python engine.
+
+---
+
+## 10. Non-negotiable constraints (the code must respect these)
+
+1. Riot API key: server-side only, never committed, env-injected.
+2. Cache every finished match; never re-fetch processed matches.
+3. All Riot calls go through the rate-limit governor.
+4. Post-game analysis only — no live-game data that could be a competitive edge.
+5. A free tier always exists.
+6. No crypto / blockchain / NFT anywhere in the product.
+7. Coaching output stays honest, specific, and rank-calibrated — that's the product,
+   not a nice-to-have. Features that dilute it don't ship.

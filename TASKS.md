@@ -1,0 +1,42 @@
+# TASKS.md — live project state
+
+> The working memory between agent sessions. **Read this first; update it last.**
+> Git is the version history (every change is a commit — that's the changelog).
+> This file is the human-readable "what's happening right now."
+
+---
+
+## NOW (in progress)
+- **Gemini comparison pending** — Claude passed M1. Gemini key needs billing enabled
+  (free tier limit=0). Swap in a valid AIza... key from aistudio.google.com to run compare.
+- **Task 4: Scaffolding** — DB, auth, minimal chat window, caching, quotas.
+  - Codex added a minimal Next.js chat prototype: sakura/black `Ask Kochi` UI, a local
+    post-game mock coaching API, and tests for the prototype response boundaries. No
+    `ARCHITECTURE.md` contract change.
+
+## NEXT (the build order — validate the coach before plumbing around it)
+1. ~~**Riot pull**~~ DONE — fixtures saved, `engine/riot_service.py` live.
+2. ~~**Match Digest**~~ DONE — `engine/digest_extractor.py` + `ARCHITECTURE.md §6.1` schema.
+   Digest: `fixtures/LA1_1727862621_digest.json`.
+3. ~~**Test the coaching loop, NO UI**~~ DONE — M1 **PASSED** (Claude). Gemini pending key fix.
+4. **Scaffolding (only after #3 is good)** — DB, auth, minimal chat window, caching, quotas.
+5. **(M2)** marketing page, RSO login, production-key application.
+
+## DONE
+- Contract docs: `ARCHITECTURE.md`, `AGENTS.md`, `VOICE.md`, `KNOWLEDGE_BASE.md`.
+- Stack locked: Next.js/TS web + Python/FastAPI engine. Two agents (Claude Code = engine, Codex = web).
+- Scope locked: Iron–Gold, post-game only, prototype on the Riot dev key.
+- **Task 1: Riot pull** — `engine/riot_service.py`, `engine/scripts/pull_game.py`.
+  Account: Alvarez#stbc (la1). Fixture: `LA1_1727862621` (Yone mid, LOSS).
+- **Task 2: Match Digest** — `engine/digest_extractor.py`, `engine/scripts/build_digest.py`.
+  Schema v1.0 documented in `ARCHITECTURE.md §6.1`. Digest saved to fixtures.
+- **Task 3: Coaching loop** — `engine/coach.py`, `engine/providers/claude_provider.py`,
+  `engine/scripts/compare_providers.py`. Claude M1 **PASSED** — diagnosis was specific,
+  evidence-cited, persona-accurate. Gemini pending valid key.
+
+---
+
+## M1 GATE (the finish line — don't live past it)
+M1 passes when **a real player says the diagnosis was sharper and more specific than a general
+chatbot would give.** Refine the coach only enough to clear that, then move to M2. The coach keeps
+improving forever — it just stops being the thing that gates progress.

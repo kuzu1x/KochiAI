@@ -166,7 +166,10 @@ def _format_digest(digest: dict) -> str:
 # ── public API ────────────────────────────────────────────────────────────────
 
 def run_session(digest: dict, llm: LLMProvider, user_question: str | None = None) -> str:
-    """Run one coaching session: digest in, coach response out."""
+    """Run one single-shot coaching session: digest in, coach response out.
+
+    Used by the offline scripts (run_coaching_session, compare_providers).
+    """
     prompt = _format_digest(digest)
     if user_question:
         prompt = f"{prompt}\n\nPLAYER QUESTION:\n{user_question.strip()}\n\nAnswer the player's question through the diagnostic loop."
@@ -175,3 +178,37 @@ def run_session(digest: dict, llm: LLMProvider, user_question: str | None = None
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": prompt}],
     )
+
+
+# A blank-message coaching request defaults to the full diagnostic.
+DEFAULT_DIAGNOSTIC_REQUEST = "Review this game and give me the diagnosis."
+
+
+def run_conversation(
+    digest: dict,
+    history: list[dict],
+    message: str,
+    llm: LLMProvider,
+) -> str:
+    """Run a multi-turn coaching conversation grounded in one game.
+
+    The match digest is injected into the system prompt as grounding context, so
+    every turn — the opening diagnosis and every follow-up question — stays anchored
+    to this player's actual game. ``history`` is the prior turns (alternating
+    user/assistant); ``message`` is the new player turn.
+
+    This is the path the API uses for both the initial /coach diagnosis and the
+    /coach/ask follow-ups.
+    """
+    grounded_system = (
+        f"{SYSTEM_PROMPT}\n\n"
+        "--- GROUNDING: THE GAME UNDER REVIEW ---\n"
+        "Everything below is the objective digest of the game you are coaching. Reason\n"
+        "only over this evidence. Do not invent stats it does not contain.\n\n"
+        f"{_format_digest(digest)}"
+    )
+
+    turns = list(history)
+    turns.append({"role": "user", "content": (message or DEFAULT_DIAGNOSTIC_REQUEST).strip()})
+
+    return llm.complete(system=grounded_system, messages=turns)

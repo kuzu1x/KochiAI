@@ -3,6 +3,7 @@ node_modules/
 next-dev.out.log
 next-dev.err.log
 tsconfig.tsbuildinfo
+.pytest_cache/
 
 .env
 .env*.local

@@ -11,12 +11,21 @@
   (free tier limit=0). Swap in a valid AIza... key from aistudio.google.com to run compare.
 - **Task 4: Scaffolding** — DB, auth, minimal chat window, caching, quotas.
   - Codex added a minimal Next.js chat prototype: sakura/black `Ask Kochi` UI, a local
-    post-game mock coaching API, and tests for the prototype response boundaries. No
-    `ARCHITECTURE.md` contract change.
-  - Codex wired the first web → engine bridge: Next.js `/api/chat` now proxies to FastAPI
-    `/coach`, with a sanitized demo digest, real LLM provider path, and safe local/web
-    fallbacks when keys or the engine are unavailable. `ARCHITECTURE.md §9.1` documents
-    the new endpoint contract.
+    post-game mock coaching API, and tests for the prototype response boundaries.
+  - Codex wired the first web → engine bridge: Next.js `/api/chat` proxies to FastAPI
+    `/coach`; `ARCHITECTURE.md §9.1` documents the bridge.
+  - **Engine API layer built (Claude Code):** `engine/api.py` + `engine/coaching_service.py`.
+    Routes: `/health`, `/matches`, `/coach`, `/coach/ask` (multi-turn Q&A), `/coach/analyze`
+    (real game by Riot ID, cache-reusing). Provider selection + LLM-or-fallback in the
+    service layer; LLM errors surface as 502 (not silent fallback) for honest model eval.
+    `ARCHITECTURE.md §9.1` updated with the new routes. Tests: `engine/test_api.py` (8, green).
+    Verified live on :8000 with real Claude — `/coach`, `/coach/ask`, `/coach/analyze` all good.
+  - **Frontend connected to Claude's API layer (Codex):** source selector for demo/cached/Riot ID,
+    `GET /api/matches` proxy, `/api/chat` routing to `/coach`, `/coach/ask`, and `/coach/analyze`,
+    active match context for follow-up questions, and visible engine errors for Riot/provider debugging.
+  - **Run the engine:** `cd engine && .venv\Scripts\python -m uvicorn api:app --reload --port 8000`
+  - NEXT for iteration: DB-backed conversations/memory, quota enforcement, then the Gemini
+    A/B once credits land.
 
 ## NEXT (the build order — validate the coach before plumbing around it)
 1. ~~**Riot pull**~~ DONE — fixtures saved, `engine/riot_service.py` live.

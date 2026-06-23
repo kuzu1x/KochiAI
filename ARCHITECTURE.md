@@ -372,8 +372,21 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
 
 **Browser-facing route**
 - `POST /api/chat` (Next.js)
-- Request: `{ "message": string }`
-- Response: `{ "reply": string, "source": "llm" | "local_fallback" | "web_mock", "matchId": string | null }`
+- Request:
+  ```json
+  {
+    "message": "What is the one fix?",
+    "history": [{ "role": "user", "content": "Review this game" }],
+    "matchId": "optional cached digest id",
+    "useDemoDigest": true,
+    "analyzeRiot": false,
+    "riot": { "gameName": "Alvarez", "tagLine": "stbc", "platform": "la1", "index": 0 }
+  }
+  ```
+- Response: `{ "reply": string, "source": "llm" | "local_fallback" | "engine_error", "matchId": string | null }`
+- Routing: Riot payload + `analyzeRiot=true` → `/coach/analyze`; existing chat history →
+  `/coach/ask`; otherwise → `/coach`.
+- `GET /api/matches` proxies engine `GET /matches`.
 - The browser never receives Riot or LLM credentials and never calls the engine directly.
 
 **Internal engine route**
@@ -401,8 +414,37 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
 - If `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` is configured in `engine/.env`, the engine
   calls the selected LLM provider through `LLMProvider`. If no LLM key is configured, it
   returns a deterministic digest-based fallback so the UI remains testable.
-- Next.js uses `KOCHI_ENGINE_URL` (default `http://127.0.0.1:8000`) and falls back to the
-  web mock only when the engine is unavailable.
+- Next.js uses `KOCHI_ENGINE_URL` (default `http://127.0.0.1:8000`). During iteration it
+  surfaces engine errors to the chat UI instead of silently masking them with a web mock,
+  so Riot ID, match ID, cache, and provider failures are visible to testers.
+
+#### Additional engine routes (iteration / evaluation)
+
+Built on the same boundary. All live in `engine/api.py`; shared logic is in
+`engine/coaching_service.py`. Same `CoachResponse` shape everywhere:
+`{ "reply": string, "source": "llm" | "local_fallback", "match_id": string | null }`.
+
+- `GET /matches` → `{ "matches": [{ match_id, champion, role, win, kda }] }`.
+  Lists cached digests so a tester can re-coach any pulled game by `match_id`.
+- `POST /coach/ask` — follow-up Q&A with conversation memory. Body = the `/coach` body
+  **plus** `"history": [{ "role": "user"|"assistant", "content": string }]`. The digest is
+  injected as grounding context; `history` + `message` drive a multi-turn conversation
+  anchored to that one game.
+- `POST /coach/analyze` — pull a **real** ranked game by Riot ID and coach it.
+  - Request: `{ "game_name", "tag_line", "platform"?, "index"?=0, "message"? }`
+    (`index` 0 = most recent ranked game).
+  - Resolves Riot ID → PUUID → match IDs → digest. **Reuses the cache** — a match already
+    in `fixtures/{match_id}_digest.json` is never re-fetched (§5 / §10.2). Needs `RIOT_API_KEY`.
+
+**Provider selection** (`coaching_service.select_provider`): `COACH_DISABLE_LLM=1` forces
+the local fallback; else `COACH_PROVIDER` (`claude`|`gemini`) if its key is set; else auto
+(Anthropic key → Claude, then Gemini key → Gemini, else local fallback).
+
+**Error behavior:** when a provider *is* configured but the LLM call fails (rate limit, bad
+key, network), the engine returns **HTTP 502** with the error detail rather than silently
+substituting the local fallback — so model evaluation isn't masked. The local fallback is
+reserved for the deliberate no-key / `COACH_DISABLE_LLM` case. (Next.js still degrades to its
+web mock on any non-OK engine response.)
 
 - **DB:** Postgres (Supabase or Neon) — shared by both layers.
 - **Cache / rate-limit state:** Redis (or a Postgres table for v1).

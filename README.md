@@ -38,3 +38,14 @@ Open `http://127.0.0.1:3000`.
 The browser calls Next.js `/api/chat`; Next.js proxies to the Python engine at
 `KOCHI_ENGINE_URL` (default `http://127.0.0.1:8000`). Riot and LLM keys stay in the
 engine only.
+
+Prototype flows available in the UI:
+
+- Demo review: uses the sanitized demo Match Digest.
+- Cached review: lists cached digests from the engine and keeps follow-up questions grounded
+  to the selected `match_id`.
+- Riot ID review: sends `gameName#tagLine`, region, and ranked-game index through the
+  server-side engine so Riot calls and keys never reach the browser.
+
+If Riot, match ID lookup, the cache, or the LLM provider fails, the chat shows the engine
+error instead of hiding it behind a canned answer.

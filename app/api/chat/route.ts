@@ -1,14 +1,28 @@
 import { NextResponse } from "next/server";
-import { generateKochiReply } from "@/app/lib/kochiMock";
 
 type ChatPayload = {
   message?: unknown;
+  history?: unknown;
+  matchId?: unknown;
+  useDemoDigest?: unknown;
+  analyzeRiot?: unknown;
+  riot?: unknown;
+};
+
+type ChatTurn = {
+  role: "user" | "assistant";
+  content: string;
 };
 
 type EngineResponse = {
   reply: string;
   source: "llm" | "local_fallback";
   match_id: string | null;
+};
+
+type EngineError = {
+  detail?: unknown;
+  error?: unknown;
 };
 
 export async function POST(request: Request) {
@@ -18,43 +32,155 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
   }
 
-  const engineReply = await askEngine(payload.message);
-  if (engineReply) {
-    return NextResponse.json({
-      reply: engineReply.reply,
-      source: engineReply.source,
-      matchId: engineReply.match_id,
-    });
+  const history = parseHistory(payload.history);
+  if (history === null) {
+    return NextResponse.json({ error: "Invalid chat history." }, { status: 400 });
+  }
+
+  const engineResult = await askEngine(payload, payload.message.trim(), history);
+
+  if (!engineResult.ok) {
+    return NextResponse.json(
+      {
+        error: engineResult.error,
+        source: "engine_error",
+        matchId: null,
+      },
+      { status: engineResult.status },
+    );
   }
 
   return NextResponse.json({
-    reply: generateKochiReply(payload.message),
-    source: "web_mock",
-    matchId: null,
+    reply: engineResult.data.reply,
+    source: engineResult.data.source,
+    matchId: engineResult.data.match_id,
   });
 }
 
-async function askEngine(message: string): Promise<EngineResponse | null> {
+async function askEngine(
+  payload: ChatPayload,
+  message: string,
+  history: ChatTurn[],
+): Promise<
+  | { ok: true; data: EngineResponse }
+  | { ok: false; error: string; status: number }
+> {
   const engineUrl = process.env.KOCHI_ENGINE_URL ?? "http://127.0.0.1:8000";
+  const matchId = typeof payload.matchId === "string" && payload.matchId.length > 0 ? payload.matchId : null;
+  const useDemoDigest = typeof payload.useDemoDigest === "boolean" ? payload.useDemoDigest : matchId === null;
+
+  let path = "/coach";
+  let body: Record<string, unknown> = {
+    message,
+    use_demo_digest: useDemoDigest,
+  };
+
+  if (matchId) {
+    body.match_id = matchId;
+  }
+
+  if (payload.analyzeRiot === true) {
+    const riot = parseRiotPayload(payload.riot);
+    if (!riot) {
+      return { ok: false, error: "Enter a Riot ID as gameName#tagLine before analyzing.", status: 400 };
+    }
+
+    path = "/coach/analyze";
+    body = {
+      game_name: riot.gameName,
+      tag_line: riot.tagLine,
+      platform: riot.platform,
+      index: riot.index,
+      message,
+    };
+  } else if (history.length > 0) {
+    path = "/coach/ask";
+    body.history = history;
+  }
 
   try {
-    const response = await fetch(`${engineUrl}/coach`, {
+    const response = await fetch(`${engineUrl}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        message,
-        use_demo_digest: true,
-      }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
-      return null;
+      const data = (await response.json().catch(() => ({}))) as EngineError;
+      return {
+        ok: false,
+        error: stringifyEngineError(data) || `Engine request failed with ${response.status}.`,
+        status: response.status,
+      };
     }
 
-    return (await response.json()) as EngineResponse;
+    return { ok: true, data: (await response.json()) as EngineResponse };
   } catch {
+    return {
+      ok: false,
+      error: `Could not reach Kochi engine at ${engineUrl}. Start the engine, then retry.`,
+      status: 503,
+    };
+  }
+}
+
+function parseHistory(value: unknown): ChatTurn[] | null {
+  if (value === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(value)) {
     return null;
   }
+
+  const turns: ChatTurn[] = [];
+  for (const item of value) {
+    if (
+      typeof item === "object" &&
+      item !== null &&
+      "role" in item &&
+      "content" in item &&
+      (item.role === "user" || item.role === "assistant") &&
+      typeof item.content === "string" &&
+      item.content.trim().length > 0
+    ) {
+      turns.push({ role: item.role, content: item.content });
+    } else {
+      return null;
+    }
+  }
+
+  return turns.slice(-12);
+}
+
+function parseRiotPayload(value: unknown) {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const riot = value as Record<string, unknown>;
+  const gameName = typeof riot.gameName === "string" ? riot.gameName.trim() : "";
+  const tagLine = typeof riot.tagLine === "string" ? riot.tagLine.trim().replace(/^#/, "") : "";
+
+  if (!gameName || !tagLine) {
+    return null;
+  }
+
+  const platform = typeof riot.platform === "string" && riot.platform.trim() ? riot.platform.trim() : undefined;
+  const index = typeof riot.index === "number" && Number.isInteger(riot.index) ? riot.index : 0;
+
+  return { gameName, tagLine, platform, index };
+}
+
+function stringifyEngineError(data: EngineError) {
+  const detail = data.detail ?? data.error;
+  if (typeof detail === "string") {
+    return detail;
+  }
+  if (detail && typeof detail === "object") {
+    return JSON.stringify(detail);
+  }
+  return "";
 }

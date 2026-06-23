@@ -20,6 +20,11 @@ class RiotService:
     """
 
     def __init__(self, api_key: str, platform: str = "na1") -> None:
+        if not api_key:
+            raise ValueError(
+                "RIOT_API_KEY is not set. Add it to engine/.env to pull live games "
+                "(dev keys expire every 24h: https://developer.riotgames.com)."
+            )
         self.platform = platform.lower()
         if self.platform not in REGIONAL_CLUSTER:
             raise ValueError(f"Unknown platform '{platform}'. Expected one of {list(REGIONAL_CLUSTER)}")

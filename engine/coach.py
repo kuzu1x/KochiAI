@@ -165,9 +165,13 @@ def _format_digest(digest: dict) -> str:
 
 # ── public API ────────────────────────────────────────────────────────────────
 
-def run_session(digest: dict, llm: LLMProvider) -> str:
+def run_session(digest: dict, llm: LLMProvider, user_question: str | None = None) -> str:
     """Run one coaching session: digest in, coach response out."""
+    prompt = _format_digest(digest)
+    if user_question:
+        prompt = f"{prompt}\n\nPLAYER QUESTION:\n{user_question.strip()}\n\nAnswer the player's question through the diagnostic loop."
+
     return llm.complete(
         system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": _format_digest(digest)}],
+        messages=[{"role": "user", "content": prompt}],
     )

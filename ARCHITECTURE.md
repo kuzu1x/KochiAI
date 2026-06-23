@@ -365,6 +365,45 @@ it makes a clean seam for dividing work across agents.
   touches the engine directly. **The Riot API key and all coaching logic live in the
   Python service**, never in the web layer or the client.
 
+### 9.1 Prototype API bridge
+
+This is the first v1 web → engine integration. It is intentionally small and keeps the
+same hard boundary: browser talks to Next.js; Next.js talks to the Python engine.
+
+**Browser-facing route**
+- `POST /api/chat` (Next.js)
+- Request: `{ "message": string }`
+- Response: `{ "reply": string, "source": "llm" | "local_fallback" | "web_mock", "matchId": string | null }`
+- The browser never receives Riot or LLM credentials and never calls the engine directly.
+
+**Internal engine route**
+- `GET /health` (FastAPI) → `{ "status": "ok" }`
+- `POST /coach` (FastAPI)
+- Request:
+  ```json
+  {
+    "message": "Why did I die so much?",
+    "match_id": "optional cached digest id",
+    "digest": { "optional": "Match Digest v1.0 object" },
+    "use_demo_digest": true
+  }
+  ```
+- Response:
+  ```json
+  {
+    "reply": "coach response",
+    "source": "llm",
+    "match_id": "DEMO_kochi_yone_mid"
+  }
+  ```
+- Digest resolution order: explicit `digest` → local cached `{match_id}_digest.json` →
+  sanitized demo digest when `use_demo_digest` is true.
+- If `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` is configured in `engine/.env`, the engine
+  calls the selected LLM provider through `LLMProvider`. If no LLM key is configured, it
+  returns a deterministic digest-based fallback so the UI remains testable.
+- Next.js uses `KOCHI_ENGINE_URL` (default `http://127.0.0.1:8000`) and falls back to the
+  web mock only when the engine is unavailable.
+
 - **DB:** Postgres (Supabase or Neon) — shared by both layers.
 - **Cache / rate-limit state:** Redis (or a Postgres table for v1).
 - **LLM:** provider-agnostic `LLMProvider` interface; **default v0.1 model: Gemini Flash**

@@ -4,6 +4,9 @@
 # Raw API fixtures (real player data — keep local, not in git)
 fixtures/*.json
 
+# Local SQLite DB (real player data — keep local, not in git)
+*.db
+
 # Python
 __pycache__/
 .pytest_cache/

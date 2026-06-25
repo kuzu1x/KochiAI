@@ -304,22 +304,70 @@ half of the game vs the first (player recognized and adjusted). `false` = no ada
 
 ---
 
+## 6.2 Compound AI — the "logical brain" vs the "talking brain"
+
+Shared vocabulary (so every agent describes the system the same way). The product is a
+**Compound AI** system: the math and the memory live in a cheap, deterministic layer; the
+LLM is the **bidirectional natural-language interface** on top of it. The LLM never
+calculates stats or recalls League facts from memory — it *injects* (turns our structured
+analytics into coaching the player feels) and, later, *ejects* (turns the player's chat
+back into structured profile data we store).
+
+| | **Logical brain** (deterministic / ML) | **Talking brain** (LLM) |
+|---|---|---|
+| Job | compute the truth, hold the memory | translate truth ↔ natural language |
+| Today | `digest_extractor.py` (hand-written heuristics), the cache | `coach.py` + `LLMProvider` |
+| Later | trained models (win-prob, leak classification), the persisted Leak Profile | same |
+| Cost | cheap, compounds with data | expensive, flat |
+
+This is why grounding discipline (`KNOWLEDGE_BASE.md §4`) is non-negotiable: the LLM is a
+spokesperson for numbers it is *handed*, not a source of them.
+
+**Phases of intelligence** (the engine's long arc — we are at the start of Phase 2→3):
+
+1. **Book-smart** — KB / RAG: curated fundamentals retrieved per `role × rank × dimension`.
+2. **Observant** — Riot data + deterministic heuristics find the leaks (the digest — *done*).
+3. **Personalized** — persist a per-player **Leak Profile + "Coach's Notebook"**; inject it
+   into every session; check whether last session's goal improved. ← *next*
+4. **Predictive** — once thousands of matches are stored, train ML (win-probability, leak
+   classification). **Not now** — but we store data in an ML-ready schema from today so it's
+   possible later without a migration.
+
+---
+
 ## 7. Data model (v1, minimal)
 
 ```
-User            id, email, auth, created_at, tier
-RiotLink        user_id, puuid, game_name, tag_line, region, verified
+Player          puuid (pk), game_name, tag_line, platform, created_at   ← v1 identity key
+PlayerProfile   puuid (pk/fk), leak_profile (json: 4 dim severities),
+                notebook (json: behavioral notes / "Coach's Notebook"),
+                absorption_level, updated_at                            ← Layer-4 memory
 MatchDigest     match_id (pk), puuid, queue, champion, role, win,
-                digest_json (the structured §6.1 summary), created_at   ← cached forever
-Conversation    id, user_id, match_id (nullable), created_at
-Message         id, conversation_id, role, content, created_at
-Goal            id, user_id, label, source_match_id, status, created_at, resolved_at
-QuotaCounter    user_id, period, matches_analyzed, questions_asked      ← tier enforcement
+                digest_json (the structured §6.1 summary), digest_schema_version,
+                created_at                                              ← cached forever
+Conversation    id (pk), puuid, match_id (nullable), created_at
+Message         id (pk), conversation_id, role, content, created_at
+Goal            id (pk), puuid, label, metric, source_match_id, status,
+                created_at, resolved_at
+QuotaCounter    puuid, period, matches_analyzed, questions_asked        ← tier enforcement (M3)
+User / RiotLink (email auth + verified Riot link)                       ← layer on at M2
 ```
 
 `MatchDigest.digest_json` is a **versioned schema** (`digest_schema_version`). When the
 digest shape changes, bump the version and update this file — old cached digests stay
 readable.
+
+**v1 keys on `puuid`, not `user_id`.** There is no app-auth in the beta (10–20 known
+players), so the PUUID *is* the identity. `User`/`RiotLink` (email login + a verified
+Riot link) layer on at M2 without reshaping the other tables — they just add a `user_id`
+that owns a `Player`.
+
+**Storage (v1):** one **SQLAlchemy** layer behind a `DATABASE_URL`. Local/beta runs on
+**SQLite** (zero-infra, file-based); production swaps to **Postgres** (Supabase/Neon, with
+`pgvector` for the KB and behavioral vectors) by changing the URL only — same schema, no
+code change. JSON columns keep digests/profile **ML-ready** (Phase 4) without committing
+to a column shape early. This replaces the earlier "3 separate databases" sketch — one
+Postgres with JSON + `pgvector` does all three jobs until volume forces a split.
 
 ---
 

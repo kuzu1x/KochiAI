@@ -18,6 +18,10 @@ RIOT_PLATFORM: str = os.getenv("RIOT_PLATFORM", "na1")
 SUMMONER_GAME_NAME: str = os.getenv("SUMMONER_GAME_NAME", "")
 SUMMONER_TAG_LINE: str = os.getenv("SUMMONER_TAG_LINE", "")
 
+# Database. Defaults to a local SQLite file (engine/kochi.db); set to a Postgres URL
+# in production. The db/ layer reads this directly — exposed here for discoverability.
+DATABASE_URL: str = os.getenv("DATABASE_URL", "")
+
 
 def require(name: str) -> str:
     """Fetch an env var, raising a clear error if it's missing/empty.

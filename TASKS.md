@@ -24,8 +24,19 @@
     `GET /api/matches` proxy, `/api/chat` routing to `/coach`, `/coach/ask`, and `/coach/analyze`,
     active match context for follow-up questions, and visible engine errors for Riot/provider debugging.
   - **Run the engine:** `cd engine && .venv\Scripts\python -m uvicorn api:app --reload --port 8000`
-  - NEXT for iteration: DB-backed conversations/memory, quota enforcement, then the Gemini
-    A/B once credits land.
+  - **Compound-AI reframing (Claude Code):** reviewed Juan's "Architecture Blueprint" PDF
+    (`other resources/`). Verdict: validates our direction, no restructuring. Added
+    `ARCHITECTURE.md §6.2` (logical brain / talking brain + 4 phases of intelligence) and
+    extended §7 data model. Decisions: one DB (not three), defer Shadow LLM, keep our
+    RiotService over riotwatcher, store data ML-ready now. See memory `compound-ai-direction`.
+  - **Persistence layer built (Claude Code):** `engine/db/` — SQLAlchemy models
+    (`Player`, `PlayerProfile` = persisted Leak Profile + Coach's Notebook, `MatchDigest`,
+    `Conversation`, `Message`, `Goal`), `session.py` (DATABASE_URL → SQLite local / Postgres prod),
+    `repository.py` helpers. Tests: `engine/test_db.py` (5, green, 13 total).
+    **Not yet wired into the API** — that's the next increment.
+  - NEXT: wire persistence into endpoints (persist digests + conversations + profile),
+    then multi-game cold-start (~10–20 games → baseline profile), then memory injection
+    (load profile/goals into the prompt, check last goal). Quota + Gemini A/B after.
 
 ## NEXT (the build order — validate the coach before plumbing around it)
 1. ~~**Riot pull**~~ DONE — fixtures saved, `engine/riot_service.py` live.

@@ -470,14 +470,15 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
 
 Built on the same boundary. All live in `engine/api.py`; shared logic is in
 `engine/coaching_service.py`. Same `CoachResponse` shape everywhere:
-`{ "reply": string, "source": "llm" | "local_fallback", "match_id": string | null }`.
+`{ "reply": string, "source": "llm" | "local_fallback", "match_id": string | null,
+"conversation_id": int | null }`.
 
 - `GET /matches` → `{ "matches": [{ match_id, champion, role, win, kda }] }`.
   Lists cached digests so a tester can re-coach any pulled game by `match_id`.
 - `POST /coach/ask` — follow-up Q&A with conversation memory. Body = the `/coach` body
   **plus** `"history": [{ "role": "user"|"assistant", "content": string }]`. The digest is
-  injected as grounding context; `history` + `message` drive a multi-turn conversation
-  anchored to that one game.
+  injected as grounding context; the conversation (`history` or server-side memory) +
+  `message` drive a multi-turn conversation anchored to that one game.
 - `POST /coach/analyze` — pull a **real** ranked game by Riot ID and coach it.
   - Request: `{ "game_name", "tag_line", "platform"?, "index"?=0, "message"? }`
     (`index` 0 = most recent ranked game).
@@ -493,6 +494,17 @@ key, network), the engine returns **HTTP 502** with the error detail rather than
 substituting the local fallback — so model evaluation isn't masked. The local fallback is
 reserved for the deliberate no-key / `COACH_DISABLE_LLM` case. (Next.js still degrades to its
 web mock on any non-OK engine response.)
+
+**Persistence & server-side memory** (`engine/db/`, SQLAlchemy → §7):
+- Every coaching call **writes through** to the DB: upsert `Player`, cache the `MatchDigest`,
+  and append the user + assistant turns as `Message`s on a `Conversation`. All best-effort —
+  a DB failure is logged and never blocks the coaching reply.
+- `conversation_id` (optional in the request, always in the response) is how a thread
+  continues. **If provided**, the engine loads that conversation's history from the DB
+  (server-side memory) and ignores client `history`. **If omitted**, it opens a new
+  conversation, uses any client-sent `history`, and returns the new id to thread next time.
+  The current web layer still sends client `history`; adopting `conversation_id` makes memory
+  durable (survives refresh) without changing the response shape.
 
 - **DB:** Postgres (Supabase or Neon) — shared by both layers.
 - **Cache / rate-limit state:** Redis (or a Postgres table for v1).

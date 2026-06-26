@@ -17,13 +17,14 @@
 }
 
 html {
-  min-height: 100%;
+  height: 100%;
   background: var(--ink);
 }
 
 body {
-  min-height: 100vh;
+  height: 100%;
   margin: 0;
+  overflow: hidden;
   background:
     linear-gradient(135deg, rgba(255, 183, 197, 0.1) 0 1px, transparent 1px 88px),
     var(--ink);
@@ -42,15 +43,29 @@ button {
   cursor: pointer;
 }
 
+button:disabled {
+  cursor: not-allowed;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
 .app-shell {
   position: relative;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
   width: min(100%, 1040px);
   margin: 0 auto;
   padding: clamp(1.25rem, 3vw, 2.5rem);
-  gap: clamp(1.2rem, 3vw, 2rem);
+  gap: clamp(0.75rem, 2vw, 1.2rem);
 }
 
 .app-shell::before {
@@ -69,12 +84,58 @@ button {
   pointer-events: none;
 }
 
+.consumer-shell {
+  width: min(100%, 880px);
+  gap: clamp(0.75rem, 2vw, 1rem);
+}
+
+.app-header,
+.chat-footer {
+  position: sticky;
+  z-index: 10;
+  flex: 0 0 auto;
+  background:
+    linear-gradient(135deg, rgba(255, 183, 197, 0.1) 0 1px, transparent 1px 88px),
+    var(--ink);
+}
+
+.app-header {
+  top: 0;
+  display: grid;
+  gap: clamp(0.75rem, 2vw, 1rem);
+}
+
+.chat-footer {
+  bottom: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 -1rem 3rem rgba(0, 0, 0, 0.24);
+}
+
 .hero {
   position: relative;
   display: grid;
   align-content: end;
   min-height: clamp(9rem, 26vh, 15rem);
   padding-top: 1rem;
+}
+
+.consumer-shell .hero {
+  min-height: clamp(6.5rem, 18vh, 10rem);
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 1rem;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.title-stack {
+  min-width: 0;
 }
 
 .brand-mark {
@@ -114,6 +175,39 @@ h1 {
   letter-spacing: 0;
   line-height: 0.82;
   text-shadow: 0.04em 0.04em 0 var(--bark-dark), 0 0 2.6rem rgba(255, 183, 197, 0.22);
+}
+
+.view-toggle {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 13rem);
+  overflow: hidden;
+  border: 1px solid rgba(255, 183, 197, 0.32);
+  border-radius: 8px;
+  background: rgba(8, 6, 6, 0.72);
+  box-shadow: 0 0.8rem 2.4rem rgba(0, 0, 0, 0.2);
+}
+
+.view-toggle button {
+  min-height: 2.35rem;
+  border: 0;
+  border-right: 1px solid rgba(255, 183, 197, 0.22);
+  background: transparent;
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.view-toggle button:last-child {
+  border-right: 0;
+}
+
+.view-toggle button.active,
+.view-toggle button:hover,
+.view-toggle button:focus-visible {
+  background: var(--sakura);
+  color: var(--ink);
+  outline: none;
 }
 
 .source-panel {
@@ -230,7 +324,8 @@ h1 {
 }
 
 .session-label,
-.inline-error {
+.inline-error,
+.debug-strip {
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -240,10 +335,27 @@ h1 {
   color: #ffd9df;
 }
 
+.debug-strip,
+.message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.debug-strip code,
+.message-meta code {
+  border: 1px solid rgba(255, 183, 197, 0.24);
+  border-radius: 8px;
+  padding: 0.28rem 0.45rem;
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffd9df;
+  font-size: 0.76rem;
+}
+
 .chat-panel {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  min-height: min(62vh, 44rem);
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -251,31 +363,89 @@ h1 {
   box-shadow: 0 1.8rem 5rem var(--shadow);
 }
 
-.message-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-height: 18rem;
-  overflow: auto;
+.consumer-shell .chat-panel {
+  border-color: rgba(255, 183, 197, 0.18);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 30%),
+    #101010;
+}
+
+.virtual-chat-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  border-top: 1px solid rgba(255, 183, 197, 0.16);
+  background: var(--panel);
+}
+
+.consumer-shell .virtual-chat-shell {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 30%),
+    #101010;
+}
+
+.virtual-chat-list {
+  scrollbar-color: rgba(255, 183, 197, 0.5) transparent;
+  scrollbar-width: thin;
+}
+
+.virtual-chat-row {
   padding: clamp(1rem, 3vw, 1.5rem);
 }
 
-.message {
+.virtual-chat-row-inner {
+  display: flex;
+  min-height: 100%;
+  align-items: flex-start;
+}
+
+.virtual-chat-row-inner.user {
+  justify-content: flex-end;
+}
+
+.chat-bubble {
   width: min(100%, 42rem);
-  padding: 0.85rem 0.95rem;
+  padding: 0.95rem 1rem;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   background: var(--panel-soft);
 }
 
+.message {
+  width: min(100%, 42rem);
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.consumer-shell .chat-bubble,
+.consumer-shell .message {
+  width: min(100%, 44rem);
+  border-color: rgba(255, 255, 255, 0.07);
+  background: #181515;
+  box-shadow: 0 0.7rem 2rem rgba(0, 0, 0, 0.16);
+}
+
+.chat-bubble.user,
 .message.user {
   align-self: flex-end;
   border-color: rgba(255, 183, 197, 0.5);
   background: #2a171d;
 }
 
+.consumer-shell .chat-bubble.user,
+.consumer-shell .message.user {
+  width: fit-content;
+  max-width: min(88%, 38rem);
+  background: #ffd7df;
+  color: var(--ink);
+}
+
+.chat-bubble.pending,
 .message.pending {
-  opacity: 0.72;
+  opacity: 0.9;
 }
 
 .message-author {
@@ -290,6 +460,15 @@ h1 {
   text-transform: uppercase;
 }
 
+.consumer-shell .message-author {
+  margin-bottom: 0.55rem;
+  letter-spacing: 0;
+}
+
+.consumer-shell .message.user .message-author {
+  color: #5b1d2a;
+}
+
 .source-badge {
   border: 1px solid rgba(255, 183, 197, 0.28);
   border-radius: 999px;
@@ -297,6 +476,10 @@ h1 {
   color: var(--paper);
   font-size: 0.65rem;
   text-transform: none;
+}
+
+.dev-badge {
+  max-width: 100%;
 }
 
 .source-badge.llm {
@@ -309,18 +492,94 @@ h1 {
   color: #ffd9df;
 }
 
-.message p {
+.message-body {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.message-body p {
   margin: 0;
   color: var(--paper);
-  font-size: clamp(0.94rem, 2vw, 1rem);
-  line-height: 1.55;
+  font-size: clamp(0.97rem, 2vw, 1.04rem);
+  line-height: 1.68;
+  white-space: pre-wrap;
+}
+
+.message.user .message-body p {
+  color: inherit;
+}
+
+.consumer-shell .message-body p {
+  line-height: 1.75;
+}
+
+.message-meta {
+  margin-top: 0.8rem;
+}
+
+.new-message-toast {
+  position: absolute;
+  right: 50%;
+  bottom: 1rem;
+  transform: translateX(50%);
+  border: 1px solid rgba(255, 183, 197, 0.55);
+  border-radius: 999px;
+  padding: 0.55rem 0.85rem;
+  background: rgba(8, 6, 6, 0.94);
+  color: var(--paper);
+  font-size: 0.82rem;
+  font-weight: 800;
+  box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.28);
+}
+
+.new-message-toast:hover,
+.new-message-toast:focus-visible {
+  border-color: var(--sakura);
+  color: var(--white);
+  outline: none;
+}
+
+.thinking-loader {
+  display: grid;
+  gap: 0.5rem;
+  width: min(100%, 18rem);
+}
+
+.thinking-loader span {
+  height: 0.7rem;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, rgba(255, 183, 197, 0.12), rgba(255, 183, 197, 0.46), rgba(255, 183, 197, 0.12));
+  background-size: 220% 100%;
+  animation: thinking-shimmer 1.15s ease-in-out infinite;
+}
+
+.thinking-loader span:nth-child(2) {
+  width: 78%;
+  animation-delay: 110ms;
+}
+
+.thinking-loader span:nth-child(3) {
+  width: 48%;
+  animation-delay: 220ms;
+}
+
+@keyframes thinking-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 .prompt-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
-  padding: 0 clamp(1rem, 3vw, 1.5rem) 1rem;
+  padding: clamp(0.85rem, 2vw, 1rem) clamp(1rem, 3vw, 1.5rem) 0;
+  background: #080606;
 }
 
 .chip {
@@ -344,10 +603,13 @@ h1 {
   outline: none;
 }
 
+.chip:disabled {
+  opacity: 0.5;
+}
+
 .composer {
   display: grid;
   gap: 0.75rem;
-  border-top: 1px solid var(--line);
   padding: clamp(1rem, 3vw, 1.5rem);
   background: #080606;
 }
@@ -421,6 +683,15 @@ textarea:focus {
     padding: 1rem;
   }
 
+  .hero-content {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .view-toggle {
+    width: min(100%, 14rem);
+  }
+
   .brand-mark {
     opacity: 0.32;
   }
@@ -441,5 +712,9 @@ textarea:focus {
   .input-row button {
     min-height: 3.1rem;
     width: 100%;
+  }
+
+  .consumer-shell .message.user {
+    max-width: 100%;
   }
 }

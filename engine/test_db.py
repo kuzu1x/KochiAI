@@ -1,29 +1,13 @@
-"""Persistence round-trip tests on a throwaway SQLite file (no Postgres needed)."""
-import os
-import tempfile
-from pathlib import Path
-
-# Point the DB at a temp file before importing the session module.
-_TMP_DB = Path(tempfile.gettempdir()) / "kochi_test.db"
-if _TMP_DB.exists():
-    _TMP_DB.unlink()
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DB}"
-
-from db import repository as repo          # noqa: E402
-from db.session import SessionLocal, init_db, engine  # noqa: E402
-from demo_digest import DEMO_DIGEST         # noqa: E402
+"""Persistence round-trip tests on a throwaway SQLite file (DB config in conftest.py)."""
+from db import repository as repo
+from db.session import SessionLocal, init_db
+from demo_digest import DEMO_DIGEST
 
 PUUID = "demo-player"
 
 
 def setup_module(_module):
     init_db()
-
-
-def teardown_module(_module):
-    engine.dispose()
-    if _TMP_DB.exists():
-        _TMP_DB.unlink()
 
 
 def test_player_and_profile_created_together():

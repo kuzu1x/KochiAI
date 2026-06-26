@@ -32,11 +32,24 @@
   - **Persistence layer built (Claude Code):** `engine/db/` — SQLAlchemy models
     (`Player`, `PlayerProfile` = persisted Leak Profile + Coach's Notebook, `MatchDigest`,
     `Conversation`, `Message`, `Goal`), `session.py` (DATABASE_URL → SQLite local / Postgres prod),
-    `repository.py` helpers. Tests: `engine/test_db.py` (5, green, 13 total).
-    **Not yet wired into the API** — that's the next increment.
-  - NEXT: wire persistence into endpoints (persist digests + conversations + profile),
-    then multi-game cold-start (~10–20 games → baseline profile), then memory injection
-    (load profile/goals into the prompt, check last goal). Quota + Gemini A/B after.
+    `repository.py` helpers.
+  - **Voice rebalanced (Claude Code):** `coach.py` system prompt — warmth/humor now REQUIRED,
+    "no flattery ≠ no warmth", removed the terseness over-emphasis. Verified live: warmer,
+    funnier, lands on a warm closing line, still honest + one-plan.
+  - **Persistence wired into the API (Claude Code):** every coaching call writes through
+    (player + digest + messages); optional `conversation_id` gives **server-side memory**
+    (history loads from DB, not the browser). All best-effort — DB failure never blocks a reply.
+    `ARCHITECTURE.md §9.1` updated. Tests: `engine/test_db.py` + `engine/test_api.py` (16, green,
+    shared `conftest.py`). Verified live with real Claude: follow-up via `conversation_id` alone
+    (no client history) kept full continuity.
+  - NEXT (Claude/engine): multi-game cold-start (~10–20 games → baseline `PlayerProfile`),
+    then memory injection (load profile/open goals into the prompt; check if last goal improved).
+  - NEXT (Juan + Codex/web): **ticket `tickets/web-001-dev-consumer-modes.md`** — adopt
+    `conversation_id`, Enter-to-send, dev_mode vs consumer_mode views. Engine already returns
+    everything both modes need; no engine changes required.
+  - **Virtualized chat window (Codex):** added `components/VirtualChat.tsx` with `react-window`
+    row virtualization, sticky header/footer layout, lock-to-bottom behavior, dev/consumer row
+    chrome, and a focused render-subset test. No engine or API contract change.
 
 ## NEXT (the build order — validate the coach before plumbing around it)
 1. ~~**Riot pull**~~ DONE — fixtures saved, `engine/riot_service.py` live.

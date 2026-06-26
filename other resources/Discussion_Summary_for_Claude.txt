@@ -1,0 +1,80 @@
+=== KOCHI PROJECT – DISCUSSION SUMMARY (FOR CLAUDE CODE) ===
+
+---
+## 1. Backend Persistence & Conversation ID
+- Added SQLite/Postgres DB (`engine/db/`):
+  - Tables: player, player_profile, match_digest, conversation, message, goal.
+  - Every `/coach` call returns a `conversation_id`.
+  - Subsequent calls must send this ID; the engine loads the full history from its DB and ignores client‑side `history`.
+- Guarantees:
+  - Server‑side memory (no client‑side history needed after refresh).
+  - Riot API key stays server‑side only (`engine/.env.example`).
+  - `.gitignore` now ignores `*.db` to keep player data out of source control.
+
+---
+## 2. Coach Personality
+- `engine/coach.py` rewritten:
+  - Brutally honest, warm, humorous.
+  - No markdown headers, no bullet lists. Output is a few conversational paragraphs.
+  - System prompt explicitly says *"If data doesn't support a claim, say so"*.
+
+---
+## 3. Front‑end – Dev Mode vs Consumer Mode
+- **Dev Mode** shows all debugging UI (source selector, match_id, conversation_id, raw errors).
+- **Consumer Mode** hides all that, leaving only chat bubbles, composer, and a toggle button.
+- Added:
+  - `viewMode` state (`consumer` | `dev`).
+  - Sticky mode toggle at the top.
+  - Enter‑to‑send + Shift‑Enter for newline.
+  - Animated typing indicator, polished bubble UI, and a `thinking-loader`.
+
+---
+## 4. Scalability & Context‑Window Management
+- **Context window capped** to the last ~10 messages + a tiny `player_profile.notebook` summary (≈ 1 KB).
+- **RAG (Retrieval‑Augmented Generation):**
+  - Vector DB (Phase 3) stores embeddings of match digests, goals, champion notes.
+  - When a user asks a specific question (e.g., "How did I beat Teemo?"), the engine:
+    1. Checks recent chat – none.
+    2. Searches the vector DB for relevant snippets.
+    3. Pulls the matching `match_digest` (or a few lines) into the prompt.
+    4. If no data exists, returns a friendly "I don't have that record" and optionally asks to fetch from Riot.
+- **No hallucination** – LLM only sees factual data; if data is missing it explicitly says so.
+
+---
+## 5. Goal Tracking & Dashboard Refresh
+- Goals stored in `goal` table with timestamps and status.
+- Dashboard reads goals and calculates progress from cached `match_digest` rows.
+- Recommended enhancements:
+  - Nightly/ hourly background sync job that pulls recent matches for every known `puuid` → keeps data fresh without user action.
+  - `goal_progress` aggregate table updated on each new digest insert (real‑time). 
+  - Optional WebSocket push or stale‑while‑revalidate UI pattern to show instantly cached data then refresh in background.
+
+---
+## 6. Infinite Chat Window (virtualized scroll)
+- Problem: rendering thousands of DOM nodes brakes performance.
+- Solution (to be implemented by Codex):
+  - Create `components/VirtualChat.tsx` using `react-window` (or `react-virtuoso`).
+  - Only visible rows (+ small buffer) are rendered; rows have variable height based on content.
+  - Sticky header (mode toggle) and sticky footer (composer) keep UI controls always reachable.
+  - Auto‑scroll to bottom when new messages arrive *unless* user has manually scrolled up.
+  - Optional lazy pagination: when scroll reaches top, fetch older messages from `/api/chat?...` and prepend.
+  - Dev‑mode keeps source badges, matchId, conversationId inside each bubble; consumer‑mode hides them.
+
+---
+## 7. Open Questions / Next Steps
+1. **Background sync job** – implement a script (`engine/db/refresh_job.py`) that runs via `schedule` or a cron.
+2. **Vector DB** – decide on Pinecone vs Chroma; add embedding generation for each `match_digest`.
+3. **Goal‑progress table** – migration and trigger to update on new digest.
+4. **VirtualChat implementation** – pick a lightweight virtualization library, add to `package.json`, and wire up sticky UI.
+5. **User‑facing docs** – update `README.md` with instructions on how the infinite chat works and how to trigger dashboard refresh.
+
+---
+### TL;DR
+- Persistence + conversation_id give us durable, server‑side memory.
+- RAG + vector search prevents the LLM from ever reading the whole history.
+- Dev/Consumer modes are now UI‑layer toggles; the engine stays untouched.
+- For a premium experience we’ll add a nightly sync job and a virtualized infinite chat component.
+
+Prepared for Claude Code to review and iterate on the backend & architecture.
+---
+END OF SUMMARY

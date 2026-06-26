@@ -1,17 +1,12 @@
 """API smoke tests for the coaching engine.
 
-Forces the deterministic local fallback (COACH_DISABLE_LLM) so these run offline
-with no LLM keys and no network — they verify the HTTP contract, not the model.
+Runs offline: conftest.py forces the deterministic local fallback (COACH_DISABLE_LLM)
+and points the DB at a throwaway SQLite file. These verify the HTTP contract, not the model.
 """
-import os
+from fastapi.testclient import TestClient
 
-# Must be set before importing the app so provider selection sees it.
-os.environ["COACH_DISABLE_LLM"] = "1"
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from api import app  # noqa: E402
-from demo_digest import DEMO_DIGEST  # noqa: E402
+from api import app
+from demo_digest import DEMO_DIGEST
 
 client = TestClient(app)
 
@@ -82,3 +77,38 @@ def test_ask_rejects_bad_role():
         },
     )
     assert resp.status_code == 422  # pydantic validation rejects role != user|assistant
+
+
+def test_coach_returns_conversation_id():
+    """An initial /coach call opens a conversation and returns its id."""
+    resp = client.post("/coach", json={"message": "review this", "use_demo_digest": True})
+    assert resp.status_code == 200
+    assert isinstance(resp.json()["conversation_id"], int)
+
+
+def test_server_side_memory_threads_a_conversation():
+    """Passing conversation_id back continues the same server-side thread."""
+    first = client.post("/coach", json={"message": "why did I lose?", "use_demo_digest": True})
+    cid = first.json()["conversation_id"]
+
+    follow_up = client.post(
+        "/coach/ask",
+        json={"message": "what's the fix?", "use_demo_digest": True, "conversation_id": cid},
+    )
+    assert follow_up.status_code == 200
+    assert follow_up.json()["conversation_id"] == cid
+
+    # The DB now holds both turns of both exchanges (4 messages) on that one thread.
+    from db import repository as repo
+    from db.session import SessionLocal
+    with SessionLocal() as s:
+        assert len(repo.get_history(s, cid)) == 4
+
+
+def test_digest_persisted_to_db():
+    """Coaching a game writes the digest through to the cache table."""
+    client.post("/coach", json={"message": "review", "use_demo_digest": True})
+    from db import repository as repo
+    from db.session import SessionLocal
+    with SessionLocal() as s:
+        assert repo.get_digest(s, DEMO_DIGEST["match_id"]) is not None

@@ -13,6 +13,7 @@ Routes (contract: ARCHITECTURE.md §9.1):
     POST /coach/ask       -> follow-up Q&A with conversation history (multi-turn)
     POST /coach/analyze   -> pull a real ranked game by Riot ID, then coach
 """
+import logging
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,12 +30,24 @@ from coaching_service import (
     load_cached_digest,
 )
 from demo_digest import DEMO_DIGEST
+from db import repository as repo
+from db.models import Conversation
+from db.session import SessionLocal, init_db
 
 load_dotenv(encoding="utf-8")
+
+logger = logging.getLogger("kochi.api")
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 app = FastAPI(title="Kochi Engine API", version="0.1.0")
+
+# Create tables on startup if they don't exist (SQLite local / Postgres prod).
+# Guarded so a DB misconfig never prevents the engine from serving coaching.
+try:
+    init_db()
+except Exception as exc:  # noqa: BLE001
+    logger.warning("init_db failed (persistence disabled this run): %s", exc)
 
 # Dev convenience only: lets a browser-based API explorer hit the engine on
 # localhost. In production the browser never calls the engine (Next.js proxies
@@ -60,6 +73,9 @@ class CoachRequest(BaseModel):
     match_id: str | None = None
     digest: dict[str, Any] | None = None
     use_demo_digest: bool = True
+    # When provided, the engine loads this conversation's history from the DB
+    # (server-side memory) instead of relying on client-sent history.
+    conversation_id: int | None = None
 
 
 class AskRequest(CoachRequest):
@@ -72,12 +88,14 @@ class AnalyzeRequest(BaseModel):
     platform: str | None = None
     index: int = Field(0, ge=0, le=19)   # 0 = most recent ranked game
     message: str = Field("", max_length=4000)
+    conversation_id: int | None = None
 
 
 class CoachResponse(BaseModel):
     reply: str
     source: Literal["llm", "local_fallback"]
     match_id: str | None
+    conversation_id: int | None = None   # thread this back to continue the conversation
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -111,13 +129,70 @@ def _require_digest(
     )
 
 
-def _coach(digest: dict[str, Any], history: list[Turn], message: str) -> CoachResponse:
-    turns = [{"role": t.role, "content": t.content} for t in history]
+def _load_server_history(conversation_id: int | None) -> list[dict]:
+    """Read a conversation's prior turns from the DB (best-effort)."""
+    if conversation_id is None:
+        return []
+    try:
+        with SessionLocal() as s:
+            return repo.get_history(s, conversation_id)
+    except Exception as exc:  # noqa: BLE001 — persistence is never on the critical path
+        logger.warning("history load failed for conversation %s: %s", conversation_id, exc)
+        return []
+
+
+def _persist(
+    digest: dict[str, Any],
+    conversation_id: int | None,
+    message: str,
+    reply: str,
+) -> int | None:
+    """Write through the player, the digest, and this turn. Returns the conversation id.
+
+    Best-effort: any failure is logged and swallowed so coaching still succeeds.
+    """
+    puuid = digest.get("puuid", "")
+    try:
+        with SessionLocal() as s:
+            if puuid:
+                repo.upsert_player(s, puuid)
+            repo.save_digest(s, digest)
+
+            convo = s.get(Conversation, conversation_id) if conversation_id else None
+            if convo is None and puuid:
+                convo = repo.start_conversation(s, puuid, digest.get("match_id"))
+
+            cid = None
+            if convo is not None:
+                repo.add_message(s, convo.id, "user", message or "Review this game.")
+                repo.add_message(s, convo.id, "assistant", reply)
+                cid = convo.id
+            s.commit()
+            return cid
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("persistence failed: %s", exc)
+        return conversation_id
+
+
+def _coach(
+    digest: dict[str, Any],
+    history: list[Turn],
+    message: str,
+    conversation_id: int | None = None,
+) -> CoachResponse:
+    # Server-side memory wins; fall back to client-sent history (current web layer).
+    server_history = _load_server_history(conversation_id)
+    turns = server_history or [{"role": t.role, "content": t.content} for t in history]
+
     try:
         reply, source = coach_reply(digest, turns, message)
     except CoachingError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return CoachResponse(reply=reply, source=source, match_id=digest.get("match_id"))
+
+    cid = _persist(digest, conversation_id, message, reply)
+    return CoachResponse(
+        reply=reply, source=source, match_id=digest.get("match_id"), conversation_id=cid
+    )
 
 
 # ── routes ────────────────────────────────────────────────────────────────────
@@ -135,16 +210,16 @@ def matches() -> dict[str, list[dict]]:
 
 @app.post("/coach", response_model=CoachResponse)
 def coach(request: CoachRequest) -> CoachResponse:
-    """Initial diagnosis for one game."""
+    """Initial diagnosis for one game. Returns a conversation_id to continue the thread."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, [], request.message)
+    return _coach(digest, [], request.message, request.conversation_id)
 
 
 @app.post("/coach/ask", response_model=CoachResponse)
 def coach_ask(request: AskRequest) -> CoachResponse:
-    """Follow-up Q&A on a game, with conversation history for multi-turn context."""
+    """Follow-up Q&A on a game. Pass conversation_id for server-side memory, or history."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, request.history, request.message)
+    return _coach(digest, request.history, request.message, request.conversation_id)
 
 
 @app.post("/coach/analyze", response_model=CoachResponse)
@@ -163,4 +238,4 @@ def coach_analyze(request: AnalyzeRequest) -> CoachResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:          # noqa: BLE001 — Riot HTTP errors, network, etc.
         raise HTTPException(status_code=502, detail=f"Riot pull failed: {exc}") from exc
-    return _coach(digest, [], request.message)
+    return _coach(digest, [], request.message, request.conversation_id)

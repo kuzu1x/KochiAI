@@ -112,8 +112,10 @@ def add_message(session: Session, conversation_id: int, role: str, content: str)
     return msg
 
 
-def get_history(session: Session, conversation_id: int) -> list[dict]:
+def get_history(session: Session, conversation_id: int | None) -> list[dict]:
     """Return the conversation as [{role, content}] for replay into the coach."""
+    if conversation_id is None:
+        return []
     convo = session.get(Conversation, conversation_id)
     if convo is None:
         return []

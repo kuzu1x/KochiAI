@@ -1,0 +1,86 @@
+KOCHI — SAVED CONVERSATIONS (from engine/kochi.db)
+================================================================
+
+CONVERSATION c1   (match: DEMO_kochi_yone_mid   player: demo-player...)
+----------------------------------------------------------------
+[USER]
+Review this game.
+
+[ASSISTANT]
+Okay, let's talk about this Yone game, because there's genuinely a lot to like here — and one thing that is actively eating your LP like a Warwick eating a low-health Yone in the river. Which, as it turns out, is exactly what kept happening.
+
+The laning phase was legitimately clean. Up 13 CS and 1,251 gold at 10 minutes, up 38 CS and over 4,000 gold at 20 minutes against a Lux — you were cooking. The CS numbers are solid throughout, the gold conversion is real, and you were playing the lane well. That part of the game existed and it deserves to be said plainly.
+
+Now. Warwick killed you six times. Six. The same dog. Same game. No adaptation detected — that's not me editorializing, that's the data. But here's the part that's actually embarrassing: four of those deaths happened within seconds of you getting a kill yourself. 5:04, you kill Lux, Warwick has you in river seven seconds later. 17:57, you get a kill, seven seconds later, dead again — Warwick's second of eventually six. 19:35, three seconds. 34:19, you're on a four-kill streak deep in their base, and two seconds after the kill you're on the floor. Two seconds. You didn't even have time to back out of the animation.
+
+So the leak isn't mechanical and it isn't macro in the traditional sense. The root is mental — specifically, kill euphoria. The moment you get a kill, something in your brain hits a button labeled "more" and you stop reading the map entirely. You're not overextending because you don't know better. You're overextending because the dopamine of the kill convinces you you're untouchable for the next four seconds, and Warwick — a champion literally designed to execute low-health targets — is sitting there licking his chops every single time.
+
+Here's the one thing I want you to take into your next game: the moment you get a kill, your first action is to back toward your side of the map. Not recall necessarily, just move away from danger. That's the pass/fail metric — after every kill, did you immediately create distance? Not "did you win the fight," not "did you get the next objective." Did your character's feet move toward safety within two seconds of the kill? Yes or no. Four times tonight the answer was no, and four times Warwick cashed out your streak for you.
+
+You were winning this game. Warwick didn't beat you — you handed it to him, gift-wrapped, four separate times. Fix the two seconds after the kill and you're a completely different player. Let's go get it.
+
+[USER]
+Okay so just tell me the single most important thing to do in my next game.
+
+[ASSISTANT]
+After every kill, move away from the fight immediately. That's it.
+
+Not recall, not look for more, not celebrate — just physically move your character back toward safety the moment the kill registers. Two seconds is all it takes for Warwick to be on you, and tonight you proved that four times across 36 minutes without adjusting once.
+
+Every other thing you did was fine. That one habit is what lost you the game.
+
+
+CONVERSATION c2   (match: LA1_1728671496   player: 2_pg67vwVtOcoYX2...)
+----------------------------------------------------------------
+[USER]
+stress test read
+
+[ASSISTANT]
+Alright, let's talk about this game because there's a real story buried in these numbers and it's not the one the scoreboard tells.
+
+First, the good stuff that actually earned it: you went from getting cooked in the river three times before minute six to completely flipping the script on Locke by minute ten. That CS lead you built — 44 up at 15, 68 up at 20 — that's real, that's compounding, and that's why you won. You earned that lead by staying and farming through the early bleeding instead of running it down.
+
+Now. Four deaths in the river before minute nine. Four. The first one at 1:22 might be a read error, a bad level-one. Fine. The second at 3:58? You already knew Locke was the person who just killed you, and you walked back into river anyway. Third at 5:03? Same killer, same zone, ninety seconds later. Fourth at 8:38, now Tryndamere shows up too, and somehow the location is still river. Bro. The river had your name written on it in chalk and you kept walking over it. This isn't mechanics failing you. This is the map telling you something five times before breakfast and you going "nah."
+
+Then there's the 23:10 entry, and this one's the one we're actually coaching. You're on a three-kill streak, you just killed Locke in enemy territory, and you died zero seconds after — zero — to Locke, Tryndamere, and Samira. Streak gone. The kill and the death are the same timestamp. You were already dead when you got the kill. That's not a post-fight mistake, that's a lesson in what greed looks like at full resolution.
+
+Here's the root: this is a Mental leak, specifically the flavor where a kill creates a permission slip to stay somewhere you had no business being. The river deaths are Macro/Awareness failing in early game — you didn't respect a threat you had confirmed information about. But the 23:10 death is pure Mental, and that's the higher-leverage problem because it's costing you streaks, not just early game gold.
+
+The kill made you feel safe. It shouldn't have. Locke had two friends standing right there.
+
+The one thing I want you to take into your next game: after every kill, before you take one more step, ask yourself "where are the other four?" Not as a concept. Literally pause, look at the minimap, name the threat. Pass condition is simple — in your next Yasuo game, zero deaths within fifteen seconds of a kill. One thing. That's it. The river stuff you already fixed mid-game; you don't need me to tell you that because you figured it out yourself. It's the post-kill moment of invincibility we're killing off next.
+
+You won. You adapted. Now let's make you harder to kill when you're feeling yourself, because right now that's exactly when you're easiest.
+
+
+CONVERSATION c3   (match: DEMO_kochi_yone_mid   player: demo-player...)
+----------------------------------------------------------------
+[USER]
+Hi Kochi! Can you please analyze my last game and let me know what I did wrong?
+
+[ASSISTANT]
+Alright, let's talk about this Yone game, because there's some real good stuff in here buried under one absolutely catastrophic habit that cost you the game.
+
+First, the good — and I mean it, because this part's real: you dominated Lux. At 20 minutes you were up 38 CS and over 4,000 gold on your lane opponent. On Yone mid, that's not luck, that's you doing the thing. CS was climbing all game, you were building real advantages. You were genuinely winning this game for stretches.
+
+Now here's where we have to have the talk.
+
+Warwick killed you six times. Six. The same dog. And here's what makes it genuinely painful to watch: four of your eleven deaths happened within 7 seconds of you getting a kill. Not 7 minutes. Seven seconds. You killed someone, dopamine hit, brain went completely offline, and Warwick walked up and collected you like a refund. At 5:04 you kill Lux in river, dead to Warwick 7 seconds later. At 17:57, dead 7 seconds after a kill. At 19:35, dead 3 seconds after. At 34:19 — my personal favorite — you had a 4-kill streak going, killed someone, and were dead 2 seconds later, in the enemy base, with Warwick, Lux AND Nautilus all there to collect. You donated that streak to three people simultaneously. That takes a special kind of commitment.
+
+This is a Mental leak, pure and simple. The root cause isn't that you don't know how to play Yone — your laning proves otherwise. The root cause is that kills flip a switch in your brain where you stop reading the map and start playing for the highlight. Every single one of those post-kill deaths, Warwick was already nearby or closing in. You just... didn't look. Couldn't look. Too busy feeling the kill.
+
+Here's your one job for the next game: after every kill, before you press any movement key, say out loud "where is Warwick" — or whatever the fed jungler is. That's the pass/fail. If you die in the 15 seconds after a kill, you failed it. If you get your kill and get out alive even once when you normally wouldn't have, you passed. That's it. No new mechanics, no macro lecture. Just: kill, pause, scan, then move.
+
+You were winning this game. Warwick didn't outplay you — he just waited for you to celebrate. Stop celebrating on their side of the map.
+
+[USER]
+How was my CS this game compared to an iron?
+
+[ASSISTANT]
+Honest answer: I don't have a benchmark for Iron CS rates built into what I can see — I only have your numbers from this specific game, and I'm not going to make up a comparison stat just to give you a satisfying answer. That's not how we do things here.
+
+What I CAN tell you from your actual data is that your CS was genuinely solid. You were sitting at 7.0/min through the first 10 minutes, climbed to 8.0/min by 25 minutes, and finished at 8.1/min over nearly 37 minutes. More importantly, you were +38 CS on your lane opponent at 20 minutes — that's not just farming, that's farming WHILE playing the lane. That combination is real.
+
+So in terms of "was CSing a problem this game?" — no. Economy was not your leak. Your CS was a strength, actually. Which is partly why the post-kill deaths hurt so much, because you were building a genuinely good game and then handing chunks of it back every time Warwick showed up to collect his four-kill-streak tip.
+
+If you want a real CS benchmark comparison, sites like League of Graphs or Mobalytics will show you rank-by-rank averages. Worth a look. But from what I saw in this game? CS is not where we're spending our coaching time.

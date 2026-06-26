@@ -4,6 +4,7 @@ type ChatPayload = {
   message?: unknown;
   history?: unknown;
   matchId?: unknown;
+  conversationId?: unknown;
   useDemoDigest?: unknown;
   analyzeRiot?: unknown;
   riot?: unknown;
@@ -18,6 +19,7 @@ type EngineResponse = {
   reply: string;
   source: "llm" | "local_fallback";
   match_id: string | null;
+  conversation_id?: number | null;
 };
 
 type EngineError = {
@@ -37,7 +39,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid chat history." }, { status: 400 });
   }
 
-  const engineResult = await askEngine(payload, payload.message.trim(), history);
+  const conversationId = parseConversationId(payload.conversationId);
+  if (conversationId === undefined) {
+    return NextResponse.json({ error: "Invalid conversation id." }, { status: 400 });
+  }
+
+  const engineResult = await askEngine(payload, payload.message.trim(), history, conversationId);
 
   if (!engineResult.ok) {
     return NextResponse.json(
@@ -45,6 +52,7 @@ export async function POST(request: Request) {
         error: engineResult.error,
         source: "engine_error",
         matchId: null,
+        conversationId: null,
       },
       { status: engineResult.status },
     );
@@ -54,6 +62,7 @@ export async function POST(request: Request) {
     reply: engineResult.data.reply,
     source: engineResult.data.source,
     matchId: engineResult.data.match_id,
+    conversationId: engineResult.data.conversation_id ?? null,
   });
 }
 
@@ -61,6 +70,7 @@ async function askEngine(
   payload: ChatPayload,
   message: string,
   history: ChatTurn[],
+  conversationId: number | null,
 ): Promise<
   | { ok: true; data: EngineResponse }
   | { ok: false; error: string; status: number }
@@ -74,6 +84,10 @@ async function askEngine(
     message,
     use_demo_digest: useDemoDigest,
   };
+
+  if (conversationId !== null) {
+    body.conversation_id = conversationId;
+  }
 
   if (matchId) {
     body.match_id = matchId;
@@ -93,7 +107,10 @@ async function askEngine(
       index: riot.index,
       message,
     };
-  } else if (history.length > 0) {
+    if (conversationId !== null) {
+      body.conversation_id = conversationId;
+    }
+  } else if (history.length > 0 || conversationId !== null) {
     path = "/coach/ask";
     body.history = history;
   }
@@ -124,6 +141,22 @@ async function askEngine(
       status: 503,
     };
   }
+}
+
+function parseConversationId(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) {
+    return Number(value);
+  }
+
+  return undefined;
 }
 
 function parseHistory(value: unknown): ChatTurn[] | null {

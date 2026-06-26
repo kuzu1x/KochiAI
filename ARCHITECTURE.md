@@ -175,15 +175,22 @@ losing wave" and checks if it got better next game is the thing no general chatb
 ## 6.1 Match Digest schema (v1.0) — the contract
 
 `MatchDigest.digest_json` is the structured object the coach receives. Shape as of
-`digest_schema_version: "1.0"`. When the shape changes, bump the version and update this
+`digest_schema_version: "1.2"`. When the shape changes, bump the version and update this
 section. **Old cached digests stay readable — the version field tells the engine which
-shape to expect.**
+shape to expect.** Version history:
+- **1.0 → 1.1:** lane-aware `zone` vocabulary + a per-death `in_enemy_territory` flag.
+- **1.1 → 1.2:** added `team_context` (all 10 players + lane outcomes + jungler impact). Always
+  extracted (zero extra Riot calls — it's in the match + timeline we already pull), surfaced to
+  the coach only at **tier 2** (`coach._format_digest` gates it; the token cost is the paywall axis).
+
+1.0/1.1 digests on disk, and the curated demo digest, remain valid older shapes (the coach skips
+`team_context` when it's absent).
 
 Extracted by `engine/digest_extractor.py → extract_digest()`.
 
 ```json
 {
-  "digest_schema_version": "1.0",
+  "digest_schema_version": "1.2",
   "match_id": "LA1_…",
   "puuid": "…",
   "extracted_at": "<ISO-8601 UTC>",
@@ -240,7 +247,8 @@ Extracted by `engine/digest_extractor.py → extract_digest()`.
       "killer_participant_id": 2,
       "assist_champions": [],
       "position": { "x": 8231, "y": 7839 },
-      "zone": "river",            // own_base | own_half | river | enemy_half | enemy_base
+      "zone": "mid_lane",         // own_base|enemy_base|top_lane|mid_lane|bot_lane|river|own_jungle|enemy_jungle
+      "in_enemy_territory": true, // closer to the enemy nexus than your own
       "seconds_after_own_kill": 7,// null if NOT a post-kill death
       "kill_streak_going_in": 1,  // kills since last death (before this one)
       "deaths_to_killer_by_now": 1// cumulative deaths to this champion up to this point
@@ -281,23 +289,58 @@ Extracted by `engine/digest_extractor.py → extract_digest()`.
       ]
     },
     "deaths_by_zone": {
-      "river": 4, "enemy_half": 6, "own_half": 1
+      "mid_lane": 4, "river": 3, "enemy_jungle": 4
     },
     "repeat_killer": {
       "champion": "Warwick", "count": 6, "adapted": false
     },
     "max_kill_streak_before_death": 4,
     "deaths_in_enemy_territory_pct": 55
+  },
+
+  // Teammate / relationship context (schema 1.2). Surfaced to the coach only at TIER 2.
+  "team_context": {
+    "allies":  [ { "champion": "Yone", "role": "MIDDLE", "kills": 15, "deaths": 11,
+                   "assists": 3, "kda": 1.64, "gold": 18473,
+                   "damage_to_champions": 38559, "is_player": true } /* …5 */ ],
+    "enemies": [ /* …5, same shape, is_player always false */ ],
+    "summary": {
+      "player_kill_share_pct": 47, "player_damage_share_pct": 33, "player_gold_share_pct": 27,
+      "team_carry": "Shyvana", "team_weak_link": "Teemo",
+      "player_standing": "carry"          // hard_carry | carry | middle | weak_link
+    },
+    // gold/cs/level diff per lane at ~15 min — who won and lost their matchup
+    "lane_outcomes": {
+      "MIDDLE": { "ally": "Yone", "enemy": "Lux", "at_minute": 15,
+                  "gold_diff": 2308, "cs_diff": 22, "level_diff": 1, "winning": true }
+      // … TOP | JUNGLE | BOTTOM | UTILITY (a role is omitted if unresolved)
+    },
+    // the player's own jungler — presence early + shared takedowns. null if player IS the jungler.
+    "jungler": {
+      "champion": "Shyvana", "kills": 8, "deaths": 4, "assists": 6,
+      "early_proximity_frames": 3, "early_frames_sampled": 10,
+      "shared_takedowns_with_player": 6
+    }
   }
 }
 ```
 
-**Zone classification (`engine/digest_extractor.py → _classify_zone`):**
-- `own_base` — within 3 000 map-units of own nexus
-- `own_half` — closer to own nexus than enemy nexus; not base or river
-- `river` — within 2 000 units of map center (7 500, 7 500)
-- `enemy_half` — closer to enemy nexus; not base or river
-- `enemy_base` — within 3 000 units of enemy nexus
+**Zone classification (`engine/digest_extractor.py → _classify_zone`, schema 1.1 — lane-aware):**
+Summoner's Rift is read off two diagonals: mid lane runs the main diagonal (`y≈x`, blue↔red
+nexus); the river runs the anti-diagonal through the center (baron pit ↔ dragon pit).
+- `own_base` / `enemy_base` — within ~2 800 map-units of the respective nexus.
+- `river` — hugging the anti-diagonal **and** in the central reach (the baron/dragon corridor).
+- `mid_lane` — hugging the main diagonal, outside the river crossing.
+- `bot_lane` / `top_lane` — along the map edges (bot = bottom/right; top = left/top).
+- `own_jungle` / `enemy_jungle` — everything else, split by which nexus is closer.
+
+> **Why this changed (1.0 → 1.1):** the old classifier was purely *radial* (distance from the
+> two nexuses + map center), so it had no concept of lanes and labeled every central point
+> `river`. A mid-lane death near the center read as "river," which misleads the player. The
+> 1.1 classifier distinguishes the three lanes from the river. Lane-vs-jungle near the mid
+> corridor can still be approximate, but the lane/river confusion — the real bug — is fixed.
+> `in_enemy_territory` (per death) is computed from nexus proximity, independent of the zone
+> label, so the `deaths_in_enemy_territory_pct` stat is unaffected by the zone vocabulary.
 
 **`adapted` flag (repeat_killer):** `true` if deaths by that champion fell in the second
 half of the game vs the first (player recognized and adjusted). `false` = no adaptation.
@@ -380,7 +423,7 @@ unlocking the product.
 |---|---|---|---|
 | Matches analyzed | 1–3 / period | more | full recent history |
 | Questions / match | small N | higher | high / soft |
-| Digest depth | core events | + benchmarks | + matchup/champ-pool context |
+| Digest depth | core events | + benchmarks | + matchup/champ-pool + teammate/relationship context |
 | Memory & goals | basic | persistent + weekly review | long-term dev plan |
 | Model routing | base | base | priority/stronger |
 
@@ -445,10 +488,13 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
   {
     "message": "Why did I die so much?",
     "match_id": "optional cached digest id",
-    "digest": { "optional": "Match Digest v1.0 object" },
-    "use_demo_digest": true
+    "digest": { "optional": "Match Digest object" },
+    "use_demo_digest": true,
+    "conversation_id": null,
+    "tier": null
   }
   ```
+  (`tier`: `1` = free / focused, `2` = paid / deeper; omit to use the engine default `COACH_TIER`.)
 - Response:
   ```json
   {
@@ -488,6 +534,19 @@ Built on the same boundary. All live in `engine/api.py`; shared logic is in
 **Provider selection** (`coaching_service.select_provider`): `COACH_DISABLE_LLM=1` forces
 the local fallback; else `COACH_PROVIDER` (`claude`|`gemini`) if its key is set; else auto
 (Anthropic key → Claude, then Gemini key → Gemini, else local fallback).
+
+**Coaching depth & addressing** (`coaching_service.resolve_tier` / `resolve_is_owner`,
+woven into the system prompt by `coach._context_block`):
+- **Tier** — `1` (free): the coach works the single highest-leverage leak from the player's
+  own data. `2` (paid): deeper — sub-leaks and teammate/relationship context *when the digest
+  carries it*. Set per request (`tier`) or via `COACH_TIER`. (The tier-2 *teammate digest
+  fields* are a planned next step; today tier-2 deepens the prompt's instruction, and the coach
+  is forbidden from inventing data it wasn't handed — `KNOWLEDGE_BASE.md §4`.)
+- **Owner vs. scouted** — `OWNER_PUUID` marks the owner's account. The owner's games are
+  coached in the second person ("you") and feed the owner's profile; any other looked-up
+  account is **scouted** — coached in the third person and kept out of the owner's history.
+  Unset = every game treated as the owner's own (today's behavior). This is the beta stand-in
+  for per-user auth; at M2 "owner" becomes the logged-in `User` (§7), not an env value.
 
 **Error behavior:** when a provider *is* configured but the LLM call fails (rate limit, bad
 key, network), the engine returns **HTTP 502** with the error detail rather than silently

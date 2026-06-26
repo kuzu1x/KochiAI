@@ -113,18 +113,46 @@ class CoachingError(RuntimeError):
     """Raised when a configured LLM provider fails (surfaced as HTTP 502)."""
 
 
+def resolve_is_owner(digest: dict) -> bool:
+    """Is this digest one of the OWNER's own games, or a scouted lookup?
+
+    Owner = the PUUID in OWNER_PUUID (the beta stand-in for per-user auth). Unset =
+    treat every game as the owner's own (today's behavior — nothing breaks).
+    """
+    owner = config.OWNER_PUUID
+    if not owner:
+        return True
+    return digest.get("puuid", "") == owner
+
+
+def resolve_tier(override: int | None = None) -> int:
+    """Coaching depth tier: explicit request override wins, else COACH_TIER (default 1)."""
+    if override in (1, 2):
+        return override
+    return 2 if config.COACH_TIER.strip() == "2" else 1
+
+
 def coach_reply(
     digest: dict,
     history: list[dict],
     message: str,
+    *,
+    is_owner: bool | None = None,
+    tier: int | None = None,
 ) -> tuple[str, str]:
     """Run the coach. Returns (reply, source) where source is 'llm' | 'local_fallback'.
+
+    ``is_owner`` / ``tier`` are resolved from config when not passed (owner vs. scouted
+    addressing; free vs. paid depth).
 
     If a provider is configured we use it (errors surface as CoachingError, not a
     silent fallback — a tester evaluating the model needs to see real failures).
     If no provider is configured (or COACH_DISABLE_LLM), we use the deterministic
     local fallback so the UI stays testable.
     """
+    owner = resolve_is_owner(digest) if is_owner is None else is_owner
+    depth = resolve_tier(tier)
+
     provider, name = select_provider()
 
     if provider is None:
@@ -132,7 +160,9 @@ def coach_reply(
         return generate_local_coach_response(digest, question), "local_fallback"
 
     try:
-        reply = run_conversation(digest, history, message, provider)
+        reply = run_conversation(
+            digest, history, message, provider, is_owner=owner, tier=depth
+        )
     except Exception as exc:  # noqa: BLE001 — surface provider failures to the caller
         raise CoachingError(f"LLM provider '{name}' failed: {exc}") from exc
     return reply, "llm"

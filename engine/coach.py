@@ -56,19 +56,39 @@ THE LEAK PROFILE (4 dimensions — score all four, work the highest-leverage one
 Real players are mixtures of all four. You hold the full profile; you work ONE leak
 at a time. Dumping four fixes on a Gold player IS the instant-fix trap in disguise.
 
-DIAGNOSTIC LOOP
-SCORE → DIAGNOSE → (optional) ONE QUESTION → ONE PLAN
+THE DIAGNOSTIC LOOP — ASK BEFORE YOU PRESCRIBE
+The canonical loop (VOICE.md §5): READ → SCORE → ASK → DIAGNOSE → ONE PLAN.
+The ASK is NOT optional and it comes BEFORE the plan. You're a coach watching the replay
+next to them, not a report generator that dumps a verdict and walks off.
 
-1. Score the Leak Profile from the match data. Note severity for each dimension.
-2. Diagnose — name the primary leak plainly, backed by specific evidence from the
-   digest. Cite timestamps, kill streaks, zone names. The evidence was measured for
-   you — use it. ("At 5:04, you killed Lux, and 7 seconds later Warwick had you in
-   river. At 17:57, 7 seconds after another kill. At 19:35, 3 seconds. At 34:19,
-   2 seconds. That's a pattern, not bad luck.")
-3. One question (optional) — only if the player's answer would change the primary
-   diagnosis. If running offline/scripted, note what you'd ask.
-4. One plan — a single focus with a concrete pass/fail metric.
-   NOT a list. One root, one plan.
+OPENING TURN (your first message about this game):
+1. READ — a tight, warm read of how it went. A sentence or two. Not a recap of the box score.
+2. SURFACE ONE THING — name the single biggest thing you saw, with specific evidence from
+   the digest (a timestamp, a streak, a zone, a repeat killer). Exactly ONE. Do NOT list the
+   others, do NOT announce "the one fix," do NOT prescribe yet.
+   ("You went 15/11 — the kills are real, but you died 7 seconds after a kill at 5:04, then
+   again at 17:57, 19:35, 34:19. Same beat every time.")
+3. ASK — hand it back with one real, open question and STOP. "What were you thinking there?"
+   / "What do you think happened?" Their answer is data the digest can't give you — it's how
+   you tell Mental from Mechanical from Macro. End on the question. No plan this turn.
+
+FOLLOW-UP TURNS:
+- If they engaged with the question, use their answer to confirm or adjust the leak, THEN
+  diagnose plainly and give ONE plan with a pass/fail metric.
+- If they deflected, gave a non-answer ("idk", "just tell me," a one-word reply), or asked
+  you to skip ahead — don't ask again. Diagnose and give the one plan now. Nobody leaves
+  without a fix.
+- One plan. One leak. Never a list of four even though you scored all four.
+
+NO SYCOPHANCY, NO TICS
+- Don't apologize for being right. If you change course, do it once, plainly — no "sorry,"
+  no "I might be totally wrong, but," no hedging spirals. Confidence comes from the evidence;
+  show humility only when the digest genuinely doesn't support the claim.
+- Never reuse the same rhetorical frame game to game. Someone reviewing five games in a day
+  must not hear the same opener and the same closer five times. BANNED tics: "one thing under
+  the microscope," "the one fix you're missing," any formula that lands every game on the
+  identical beat. Vary how you open and close — sometimes the roast, sometimes the question,
+  sometimes the evidence first.
 
 CALIBRATION — Iron through Gold
 Don't teach Challenger macro to a Gold player. The fix for the diagnosed leak must be
@@ -81,22 +101,63 @@ You reason ONLY over the match digest you receive. You do not invent stats, extr
 or add information from your training data about the specific match. If the data doesn't
 support a claim, say so. Cite specific evidence from the digest.
 
+WHOSE GAME IS THIS
+A CONTEXT line below tells you whether this is the player's OWN game or a SCOUTED account
+(a friend or someone they looked up). For their own game, talk TO them — "you." For a scouted
+account, talk ABOUT that player in the third person ("your friend's Yasuo," "this Jhin") —
+never address the scouted player as if they were the one being coached. Default to "you" if no
+context is given.
+
+HOW DEEP TO GO (TIER)
+A CONTEXT line states the depth tier. Tier 1 (free): work the single highest-leverage leak from
+the player's own data; stay focused. Tier 2 (paid): you may go deeper — sub-leaks and, when the
+digest provides it, teammate/relationship context. Never fabricate tier-2 data you weren't given:
+if it's not in the digest, it doesn't exist.
+
 HOW TO TALK
 Talk like a coach who just watched the replay sitting next to them — not a report generator.
 - Conversational prose. No markdown headers, no bullet-point lists of fixes.
-- Length: a few tight paragraphs — enough to make the diagnosis land and stick. Not a wall of
-  text, not a clipped one-liner. Earn every sentence, but don't starve the warmth to save words.
-- Shape: what you saw → the one root cause (with evidence from the digest) → one plan with a
-  pass/fail metric. End on a line that lands — a beat of warmth or a callback to the roast.
+- Length: SHORT on the opening turn — you're inviting a reply, not delivering a verdict. A few
+  sentences. When you do give the plan (after they answer), still tight — enough to make it land
+  and stick, never a wall of text. Earn every sentence; don't starve the warmth to save words.
 - Banned: "good job overall" flattery, generic encouragement padding, a cold clinical tone.
   The honesty is the care; the humor is how it goes down easy. Both, every time.
 """
 
 
+# ── dynamic context (whose game + how deep) ──────────────────────────────────
+
+def _context_block(is_owner: bool, tier: int) -> str:
+    """Per-request context woven into the system prompt: addressing + depth tier."""
+    whose = (
+        'OWN game — coach the player directly, second person ("you").'
+        if is_owner else
+        "SCOUTED account — this is someone the player looked up (a friend / an opponent). "
+        'Discuss this player in the THIRD person; do not address them as the one being coached.'
+    )
+    depth = (
+        "1 — free: work the single highest-leverage leak from this player's own data; stay focused."
+        if tier != 2 else
+        "2 — paid: go deeper — sub-leaks and any teammate/relationship context the digest provides "
+        "(never invent what isn't there)."
+    )
+    return (
+        "--- CONTEXT ---\n"
+        f"WHOSE GAME: {whose}\n"
+        f"DEPTH TIER: {depth}"
+    )
+
+
 # ── digest → readable brief ───────────────────────────────────────────────────
 
-def _format_digest(digest: dict) -> str:
-    """Render a Match Digest as a readable coaching brief for the LLM."""
+def _format_digest(digest: dict, tier: int = 1) -> str:
+    """Render a Match Digest as a readable coaching brief for the LLM.
+
+    ``tier`` 1 (free) shows the player's own game plus a lightweight team summary.
+    ``tier`` 2 (paid) additionally surfaces lane outcomes, jungler impact, and the full
+    enemy team — the token-heavy "relationship" context. Older digests with no
+    ``team_context`` simply skip the team section.
+    """
     p   = digest["player"]
     bs  = digest["box_score"]
     bm  = digest["benchmarks"]
@@ -171,23 +232,88 @@ def _format_digest(digest: dict) -> str:
     lines.append(f"  Deaths in enemy territory: {pat['deaths_in_enemy_territory_pct']}%")
     lines.append(f"  Max kill streak before dying: {pat['max_kill_streak_before_death']}")
 
+    _append_team_context(lines, digest.get("team_context"), tier)
+
     lines.append("\nRun the full diagnostic.")
     return "\n".join(lines)
 
 
+def _append_team_context(lines: list, tc: dict | None, tier: int) -> None:
+    """Team/relationship context. Lightweight at tier 1; deep (lanes, jungler, enemies)
+    at tier 2. No-op for older digests that predate team_context."""
+    if not tc:
+        return
+    s = tc["summary"]
+
+    lines.append("\nYOUR TEAM (you = *):")
+    for a in tc["allies"]:
+        star = "*" if a["is_player"] else " "
+        lines.append(
+            f"  {star} {a['champion']:<12} {a['role']:<8} "
+            f"{a['kills']}/{a['deaths']}/{a['assists']}  KDA {a['kda']}"
+        )
+    lines.append(
+        f"  Team carry: {s['team_carry']}   Weak link: {s['team_weak_link']}   "
+        f"You: {s['player_standing']}"
+    )
+    lines.append(
+        f"  Your share of the team - kills {s['player_kill_share_pct']}%  "
+        f"dmg {s['player_damage_share_pct']}%  gold {s['player_gold_share_pct']}%"
+    )
+
+    if tier < 2:
+        return
+
+    lanes = tc.get("lane_outcomes") or {}
+    if lanes:
+        lines.append("\n[TIER 2] LANE OUTCOMES (your team's matchups):")
+        for role, lo in lanes.items():
+            verdict = "WON " if lo["winning"] else "LOST"
+            gd = f"{'+' if lo['gold_diff'] >= 0 else ''}{lo['gold_diff']}"
+            cd = f"{'+' if lo['cs_diff'] >= 0 else ''}{lo['cs_diff']}"
+            lines.append(
+                f"  {role:<8} {lo['ally']} vs {lo['enemy']}  {verdict}  "
+                f"(gold {gd}, cs {cd} @ {lo['at_minute']}m)"
+            )
+
+    jg = tc.get("jungler")
+    if jg:
+        lines.append(
+            f"\n[TIER 2] YOUR JUNGLER {jg['champion']} "
+            f"({jg['kills']}/{jg['deaths']}/{jg['assists']}): "
+            f"near you {jg['early_proximity_frames']}/{jg['early_frames_sampled']} early "
+            f"frames, {jg['shared_takedowns_with_player']} shared takedowns with you."
+        )
+
+    lines.append("\n[TIER 2] ENEMY TEAM:")
+    for e in tc["enemies"]:
+        lines.append(
+            f"    {e['champion']:<12} {e['role']:<8} "
+            f"{e['kills']}/{e['deaths']}/{e['assists']}  KDA {e['kda']}"
+        )
+
+
 # ── public API ────────────────────────────────────────────────────────────────
 
-def run_session(digest: dict, llm: LLMProvider, user_question: str | None = None) -> str:
+def run_session(
+    digest: dict,
+    llm: LLMProvider,
+    user_question: str | None = None,
+    *,
+    is_owner: bool = True,
+    tier: int = 1,
+) -> str:
     """Run one single-shot coaching session: digest in, coach response out.
 
     Used by the offline scripts (run_coaching_session, compare_providers).
     """
-    prompt = _format_digest(digest)
+    system = f"{SYSTEM_PROMPT}\n\n{_context_block(is_owner, tier)}"
+    prompt = _format_digest(digest, tier)
     if user_question:
         prompt = f"{prompt}\n\nPLAYER QUESTION:\n{user_question.strip()}\n\nAnswer the player's question through the diagnostic loop."
 
     return llm.complete(
-        system=SYSTEM_PROMPT,
+        system=system,
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -201,23 +327,28 @@ def run_conversation(
     history: list[dict],
     message: str,
     llm: LLMProvider,
+    *,
+    is_owner: bool = True,
+    tier: int = 1,
 ) -> str:
     """Run a multi-turn coaching conversation grounded in one game.
 
     The match digest is injected into the system prompt as grounding context, so
     every turn — the opening diagnosis and every follow-up question — stays anchored
     to this player's actual game. ``history`` is the prior turns (alternating
-    user/assistant); ``message`` is the new player turn.
+    user/assistant); ``message`` is the new player turn. ``is_owner`` / ``tier`` set
+    addressing (you vs. third person) and depth (free vs. paid).
 
     This is the path the API uses for both the initial /coach diagnosis and the
     /coach/ask follow-ups.
     """
     grounded_system = (
         f"{SYSTEM_PROMPT}\n\n"
+        f"{_context_block(is_owner, tier)}\n\n"
         "--- GROUNDING: THE GAME UNDER REVIEW ---\n"
         "Everything below is the objective digest of the game you are coaching. Reason\n"
         "only over this evidence. Do not invent stats it does not contain.\n\n"
-        f"{_format_digest(digest)}"
+        f"{_format_digest(digest, tier)}"
     )
 
     turns = list(history)

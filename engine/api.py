@@ -76,6 +76,9 @@ class CoachRequest(BaseModel):
     # When provided, the engine loads this conversation's history from the DB
     # (server-side memory) instead of relying on client-sent history.
     conversation_id: int | None = None
+    # Coaching depth: 1 = free (one leak, focused), 2 = paid (deeper + teammate
+    # context). Omit to use the engine default (COACH_TIER). Lets a tester flip depth.
+    tier: int | None = None
 
 
 class AskRequest(CoachRequest):
@@ -89,6 +92,7 @@ class AnalyzeRequest(BaseModel):
     index: int = Field(0, ge=0, le=19)   # 0 = most recent ranked game
     message: str = Field("", max_length=4000)
     conversation_id: int | None = None
+    tier: int | None = None
 
 
 class CoachResponse(BaseModel):
@@ -179,13 +183,14 @@ def _coach(
     history: list[Turn],
     message: str,
     conversation_id: int | None = None,
+    tier: int | None = None,
 ) -> CoachResponse:
     # Server-side memory wins; fall back to client-sent history (current web layer).
     server_history = _load_server_history(conversation_id)
     turns = server_history or [{"role": t.role, "content": t.content} for t in history]
 
     try:
-        reply, source = coach_reply(digest, turns, message)
+        reply, source = coach_reply(digest, turns, message, tier=tier)
     except CoachingError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -212,14 +217,14 @@ def matches() -> dict[str, list[dict]]:
 def coach(request: CoachRequest) -> CoachResponse:
     """Initial diagnosis for one game. Returns a conversation_id to continue the thread."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, [], request.message, request.conversation_id)
+    return _coach(digest, [], request.message, request.conversation_id, request.tier)
 
 
 @app.post("/coach/ask", response_model=CoachResponse)
 def coach_ask(request: AskRequest) -> CoachResponse:
     """Follow-up Q&A on a game. Pass conversation_id for server-side memory, or history."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, request.history, request.message, request.conversation_id)
+    return _coach(digest, request.history, request.message, request.conversation_id, request.tier)
 
 
 @app.post("/coach/analyze", response_model=CoachResponse)
@@ -238,4 +243,4 @@ def coach_analyze(request: AnalyzeRequest) -> CoachResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:          # noqa: BLE001 — Riot HTTP errors, network, etc.
         raise HTTPException(status_code=502, detail=f"Riot pull failed: {exc}") from exc
-    return _coach(digest, [], request.message, request.conversation_id)
+    return _coach(digest, [], request.message, request.conversation_id, request.tier)

@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import quota
 from coaching_service import (
     CoachingError,
     analyze_riot_game,
@@ -193,6 +194,13 @@ def _coach(
     tier: int | None = None,
     model: str | None = None,
 ) -> CoachResponse:
+    # Daily question cap (the spend gate) — checked before we spend any tokens.
+    puuid = digest.get("puuid", "")
+    try:
+        quota.assert_under_limit(puuid, quota.QUESTION)
+    except quota.QuotaExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+
     # Server-side memory wins; fall back to client-sent history (current web layer).
     server_history = _load_server_history(conversation_id)
     turns = server_history or [{"role": t.role, "content": t.content} for t in history]
@@ -202,6 +210,7 @@ def _coach(
     except CoachingError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    quota.record(puuid, quota.QUESTION)
     cid = _persist(digest, conversation_id, message, reply)
     return CoachResponse(
         reply=reply, source=source, match_id=digest.get("match_id"),
@@ -249,6 +258,8 @@ def coach_analyze(request: AnalyzeRequest) -> CoachResponse:
         digest = analyze_riot_game(
             request.game_name, request.tag_line, request.platform, request.index
         )
+    except quota.QuotaExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except CoachingError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:        # bad platform / missing Riot key

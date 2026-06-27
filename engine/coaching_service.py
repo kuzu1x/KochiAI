@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 import config
+import quota
 from coach import run_conversation, DEFAULT_DIAGNOSTIC_REQUEST
 from local_coach import generate_local_coach_response
 from digest_extractor import extract_digest
@@ -231,11 +232,14 @@ def analyze_riot_game(
 
     cached = load_cached_digest(match_id)
     if cached is not None:
-        return cached
+        return cached  # cache hit = no Riot pull, so it doesn't spend the match-pull cap
 
+    # A real pull from Riot — gate it on the daily match-pull cap (raises QuotaExceeded).
+    quota.assert_under_limit(puuid, quota.MATCH)
     match = svc.get_match(match_id)
     timeline = svc.get_timeline(match_id)
     digest = extract_digest(match, timeline, puuid)
+    quota.record(puuid, quota.MATCH)
 
     FIXTURES_DIR.mkdir(exist_ok=True)
     (FIXTURES_DIR / f"{match_id}_digest.json").write_text(

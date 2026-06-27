@@ -96,6 +96,24 @@ class Message(Base):
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")
 
 
+class QuotaCounter(Base):
+    """Per-player, per-day usage caps (ARCHITECTURE.md §7/§8).
+
+    `period` is an ISO date (UTC), so a fresh row per puuid per day gives an automatic
+    daily reset — no cron needed. `puuid` is a plain string (not an FK): a player can hit
+    the API before a Player row exists, and the counter shouldn't depend on that ordering.
+    """
+    __tablename__ = "quota_counter"
+
+    puuid:            Mapped[str] = mapped_column(String, primary_key=True)
+    period:           Mapped[str] = mapped_column(String, primary_key=True)  # "YYYY-MM-DD" UTC
+    matches_analyzed: Mapped[int] = mapped_column(Integer, default=0)
+    questions_asked:  Mapped[int] = mapped_column(Integer, default=0)
+    updated_at:       Mapped[dt.datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow
+    )
+
+
 class Goal(Base):
     """A single worked leak with a pass/fail metric (VOICE.md §8)."""
     __tablename__ = "goal"

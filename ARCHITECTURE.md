@@ -425,7 +425,7 @@ Conversation    id (pk), puuid, match_id (nullable), created_at
 Message         id (pk), conversation_id, role, content, created_at
 Goal            id (pk), puuid, label, metric, source_match_id, status,
                 created_at, resolved_at
-QuotaCounter    puuid, period, matches_analyzed, questions_asked        ← tier enforcement (M3)
+QuotaCounter    puuid, period, matches_analyzed, questions_asked        ← per-day caps (LIVE)
 User / RiotLink (email auth + verified Riot link)                       ← layer on at M2
 ```
 
@@ -588,6 +588,13 @@ key, network), the engine returns **HTTP 502** with the error detail rather than
 substituting the local fallback — so model evaluation isn't masked. The local fallback is
 reserved for the deliberate no-key / `COACH_DISABLE_LLM` case. (Next.js still degrades to its
 web mock on any non-OK engine response.)
+
+**Quota (per-player daily caps — `engine/quota.py`):** keyed on `puuid` (the beta identity),
+two counters per UTC day — coaching questions (`QUOTA_QUESTIONS_PER_DAY`, default 25) and Riot
+match pulls (`QUOTA_MATCHES_PER_DAY`, default 5; cache hits don't count). Over a cap, coaching
+endpoints return **HTTP 429** with a friendly `detail` ("You've hit today's limit…"). This is
+the launch spend cap *and* the Riot rate-limit valve. `COACH_QUOTA_DISABLED=1` turns it off
+(tests / local dev). Web should render a 429 as a friendly limit message, not the generic mock.
 
 **Persistence & server-side memory** (`engine/db/`, SQLAlchemy → §7):
 - Every coaching call **writes through** to the DB: upsert `Player`, cache the `MatchDigest`,

@@ -10,7 +10,9 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Conversation, Goal, MatchDigest, Message, Player, PlayerProfile
+from .models import (
+    Conversation, Goal, MatchDigest, Message, Player, PlayerProfile, QuotaCounter,
+)
 
 
 # ── players & profile ─────────────────────────────────────────────────────────
@@ -148,3 +150,23 @@ def resolve_goal(session: Session, goal_id: int, status: str = "resolved") -> Go
     goal.status = status
     goal.resolved_at = dt.datetime.now(dt.timezone.utc)
     return goal
+
+
+# ── quota (per-player daily caps) ───────────────────────────────────────────────
+
+def get_quota(session: Session, puuid: str, period: str) -> QuotaCounter | None:
+    return session.get(QuotaCounter, (puuid, period))
+
+
+def bump_quota(session: Session, puuid: str, period: str, field: str) -> int:
+    """Increment one quota counter for (puuid, period), creating the row if needed.
+
+    `field` is 'matches_analyzed' or 'questions_asked'. Returns the new value.
+    """
+    row = session.get(QuotaCounter, (puuid, period))
+    if row is None:
+        row = QuotaCounter(puuid=puuid, period=period)
+        session.add(row)
+        session.flush()
+    setattr(row, field, getattr(row, field) + 1)
+    return getattr(row, field)

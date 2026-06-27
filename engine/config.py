@@ -34,6 +34,11 @@ OWNER_PUUID: str = os.getenv("OWNER_PUUID", "")
 # sub-leaks + teammate/relationship context when present). Per-request override wins.
 COACH_TIER: str = os.getenv("COACH_TIER", "1")
 
+# Per-player daily usage caps (the launch spend cap + Riot rate-limit valve). A player
+# over a cap gets a friendly HTTP 429. Set COACH_QUOTA_DISABLED=1 to turn the gate off.
+QUOTA_MATCHES_PER_DAY: int = int(os.getenv("QUOTA_MATCHES_PER_DAY", "5"))
+QUOTA_QUESTIONS_PER_DAY: int = int(os.getenv("QUOTA_QUESTIONS_PER_DAY", "25"))
+
 
 def require(name: str) -> str:
     """Fetch an env var, raising a clear error if it's missing/empty.

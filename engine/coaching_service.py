@@ -31,13 +31,36 @@ def _is_truthy(name: str) -> bool:
 
 # ── provider selection ────────────────────────────────────────────────────────
 
-def select_provider() -> tuple[LLMProvider | None, str | None]:
+# Dev-mode shorthands so a tester can flip models per request (haiku vs sonnet A/B).
+# Full model IDs pass through unchanged.
+_MODEL_ALIASES = {
+    "haiku":  "claude-haiku-4-5-20251001",
+    "sonnet": "claude-sonnet-4-6",
+    "flash":  "gemini-2.0-flash",
+}
+
+
+def resolve_model(model_override: str | None) -> str | None:
+    """Map a dev model shorthand ('haiku'/'sonnet'/'flash') to a full model id.
+
+    Unknown strings pass through (lets a tester pin any exact model id). None = use
+    the env default. This is a DEV affordance — in production the model is chosen
+    server-side by tier/plan, never from the browser (see tickets/web-002).
+    """
+    if not model_override:
+        return None
+    key = model_override.strip().lower()
+    return _MODEL_ALIASES.get(key, model_override.strip())
+
+
+def select_provider(model_override: str | None = None) -> tuple[LLMProvider | None, str | None]:
     """Choose the LLM provider from env, or (None, None) to use the local fallback.
 
     Precedence:
       1. COACH_DISABLE_LLM=1            -> local fallback (UI smoke tests)
-      2. COACH_PROVIDER=claude|gemini   -> that provider (if its key is set)
-      3. auto: Anthropic key -> Claude; else Gemini key -> Gemini; else fallback
+      2. model_override (per request)   -> that exact model, routed by family
+      3. COACH_PROVIDER=claude|gemini   -> that provider (if its key is set)
+      4. auto: Anthropic key -> Claude; else Gemini key -> Gemini; else fallback
     """
     if _is_truthy("COACH_DISABLE_LLM"):
         return None, None
@@ -46,19 +69,26 @@ def select_provider() -> tuple[LLMProvider | None, str | None]:
     gemini_key = os.getenv("GEMINI_API_KEY", "")
     preferred = os.getenv("COACH_PROVIDER", "").strip().lower()
 
-    def make_claude() -> tuple[LLMProvider, str] | None:
+    def make_claude(model: str | None = None) -> tuple[LLMProvider, str] | None:
         if not anthropic_key:
             return None
         from providers.claude_provider import ClaudeProvider
-        model = os.getenv("COACH_MODEL", "claude-sonnet-4-6")
-        return ClaudeProvider(anthropic_key, model), f"claude:{model}"
+        m = model or os.getenv("COACH_MODEL", "claude-sonnet-4-6")
+        return ClaudeProvider(anthropic_key, m), f"claude:{m}"
 
-    def make_gemini() -> tuple[LLMProvider, str] | None:
+    def make_gemini(model: str | None = None) -> tuple[LLMProvider, str] | None:
         if not gemini_key:
             return None
         from providers.gemini_provider import GeminiProvider
-        model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-        return GeminiProvider(gemini_key, model), f"gemini:{model}"
+        m = model or os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        return GeminiProvider(gemini_key, m), f"gemini:{m}"
+
+    # Per-request model override (dev mode): route by family, fall through if its key is absent.
+    override = resolve_model(model_override)
+    if override:
+        built = make_gemini(override) if override.startswith("gemini") else make_claude(override)
+        if built is not None:
+            return built
 
     if preferred == "claude":
         built = make_claude()
@@ -139,11 +169,15 @@ def coach_reply(
     *,
     is_owner: bool | None = None,
     tier: int | None = None,
-) -> tuple[str, str]:
-    """Run the coach. Returns (reply, source) where source is 'llm' | 'local_fallback'.
+    model: str | None = None,
+) -> tuple[str, str, str | None]:
+    """Run the coach. Returns (reply, source, model) where source is 'llm' | 'local_fallback'
+    and model is the provider:model string used ('claude:...' / 'gemini:...'), or None for
+    the fallback — so dev mode can show which model produced the reply.
 
     ``is_owner`` / ``tier`` are resolved from config when not passed (owner vs. scouted
-    addressing; free vs. paid depth).
+    addressing; free vs. paid depth). ``model`` is a per-request override for the dev A/B
+    (e.g. 'haiku' / 'sonnet'); omit to use the env default.
 
     If a provider is configured we use it (errors surface as CoachingError, not a
     silent fallback — a tester evaluating the model needs to see real failures).
@@ -153,11 +187,11 @@ def coach_reply(
     owner = resolve_is_owner(digest) if is_owner is None else is_owner
     depth = resolve_tier(tier)
 
-    provider, name = select_provider()
+    provider, name = select_provider(model)
 
     if provider is None:
         question = (message or DEFAULT_DIAGNOSTIC_REQUEST).strip()
-        return generate_local_coach_response(digest, question), "local_fallback"
+        return generate_local_coach_response(digest, question), "local_fallback", None
 
     try:
         reply = run_conversation(
@@ -165,7 +199,7 @@ def coach_reply(
         )
     except Exception as exc:  # noqa: BLE001 — surface provider failures to the caller
         raise CoachingError(f"LLM provider '{name}' failed: {exc}") from exc
-    return reply, "llm"
+    return reply, "llm", name
 
 
 # ── real-game analysis (Riot ID -> digest, cached) ────────────────────────────

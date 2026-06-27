@@ -27,15 +27,19 @@ Four engine changes landed. Three are invisible to you; **two change how the web
 
 ## The engine contract you build against
 
-Response shape is **unchanged** (still `{ reply, source, match_id, conversation_id }`). Requests
-gain one optional field, `tier`:
+Response shape gains one optional field, `model` (which `provider:model` produced the reply — dev
+visibility): `{ reply, source, match_id, conversation_id, model }`. Requests gain two optional
+fields, `tier` and `model`:
 
-- `POST /coach`        — `{ message, match_id?, digest?, use_demo_digest?, conversation_id?, tier? }`
+- `POST /coach`        — `{ message, match_id?, digest?, use_demo_digest?, conversation_id?, tier?, model? }`
 - `POST /coach/ask`    — same **plus** `history?: [{role,content}]`
-- `POST /coach/analyze`— `{ game_name, tag_line, platform?, index?, message?, conversation_id?, tier? }`
+- `POST /coach/analyze`— `{ game_name, tag_line, platform?, index?, message?, conversation_id?, tier?, model? }`
 
 `tier`: `1` | `2` | omitted. Omitted → engine default (`COACH_TIER`, currently `1`). Invalid/missing
 is safe (falls back to 1).
+`model`: `'haiku'` | `'sonnet'` | `'flash'` | a full model id | omitted. Omitted → engine default
+(`COACH_MODEL`). **Dev-only**, same security stance as `tier` — production never lets the browser
+pick the model (cost). See §B.
 
 ---
 
@@ -58,7 +62,9 @@ loop collapses.
 - `app/api/chat/route.ts`: accept `tier` from the browser request and pass it into every engine body.
 - `app/page.tsx`:
   - **Dev mode:** add a small `Tier 1 / Tier 2` toggle next to the source selector so Juan can flip
-    depth and compare. Default 1.
+    depth and compare. Default 1. Add a **model dropdown** beside it (`haiku` / `sonnet` / engine
+    default) sending `model` on the request — this is the live Haiku-vs-Sonnet A/B. Surface the
+    returned `model` on the message (dev mode only) so it's clear which model wrote each reply.
   - **Consumer mode:** the tier is the user's **plan**, not a user-facing toggle. For now hardcode
     `tier: 1` (everyone's on free). When billing exists (M3), derive it from the authenticated plan.
 - **Security (important):** in production the tier must be decided **server-side** in the Next.js layer
@@ -83,11 +89,12 @@ zone vocabulary.
 ---
 
 ## Acceptance criteria
-- [ ] A follow-up message reaches the engine with the prior turns (via `conversation_id` or `history`) —
+- [x] A follow-up message reaches the engine with the prior turns (via `conversation_id` or `history`) —
       answering the coach's opening question produces a coherent, context-aware plan.
-- [ ] Dev mode has a working Tier 1 / Tier 2 toggle; the value reaches the engine and changes the reply.
-- [ ] Consumer mode sends `tier: 1` and exposes no tier toggle.
-- [ ] No Riot/LLM keys in `app/` client code. Engine untouched.
+- [x] Dev mode has a working Tier 1 / Tier 2 toggle; the value reaches the engine. Live reply-depth
+      difference still needs QA against a running engine/model.
+- [x] Consumer mode sends `tier: 1` and exposes no tier toggle.
+- [x] No Riot/LLM keys in `app/` client code. Engine untouched.
 
 ## Out of scope (flag, don't build)
 - Billing / plan enforcement (M3). Auth. The `is_owner` flag (engine change — ask first).

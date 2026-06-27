@@ -42,18 +42,29 @@ revoked or kill the product's value. They override convenience, speed, and any t
 
 ## 3. Source of truth & handoff protocol
 
-- `ARCHITECTURE.md` = the contract (data model, Match Digest schema, API shapes, tiers).
-- `AGENTS.md` (this file) = the rules.
-- `TASKS.md` (or the issue tracker) = current state — what's in progress, by whom, what's next.
+Each thing has exactly ONE home — never duplicate state across them:
+- `ARCHITECTURE.md` = the **contract** (data model, Match Digest schema, API shapes, tiers).
+- `AGENTS.md` (this file) = the **rules**.
+- `STYLE_GUIDE.md` = the **visual identity** for web UI work. Read it before changing
+  `app/`, `components/`, or user-facing layout/copy.
+- **Notion (workspace "Kochi")** = the **live PM layer** — tickets, status, roadmap/timeline,
+  owners, priorities, the Decisions log, and Juan's confirm-gate. This is "what's happening now."
+- **Git history** = the changelog (every change is a commit).
+- `TASKS.md` is retired as a state tracker — Notion replaces it.
+
+**The ticket is the unit of work and the durable spec.** An agent works from a Notion ticket,
+not from chat scrollback. Lifecycle: **Backlog → Ready → In Progress → In Review → Done.** Juan
+writes/prioritizes the spec (Backlog) and is the only one who moves a ticket to **Done** — the
+confirm-gate.
 
 **The contract rule:** if your change alters anything defined in `ARCHITECTURE.md`
 (a data model field, the digest schema, an endpoint shape, a tier boundary), you **must**
-update `ARCHITECTURE.md` in the *same* change and call it out explicitly in your summary.
-No silent contract drift — other agents rely on that file being true.
+update `ARCHITECTURE.md` in the *same* change and call it out explicitly. No silent contract
+drift — other agents rely on that file being true.
 
-**Before starting a task:** read the relevant `ARCHITECTURE.md` section + check `TASKS.md`
-so you don't collide with another agent. **After finishing:** update `TASKS.md` and write
-a one-paragraph summary of what changed and any contract impact.
+**Before starting a ticket:** read the relevant `ARCHITECTURE.md` section + the ticket's
+dependencies so you don't collide with another agent. **After finishing:** move the ticket to
+In Review and post the completion report (§6) on the ticket itself.
 
 ---
 
@@ -94,13 +105,33 @@ Claude Code defines the contract first, then Codex implements the web side again
 - Every non-trivial module ships with at least a basic test. The Riot Service and the digest
   extractor need real tests (use recorded fixtures, not live API calls).
 - Clear names over clever ones. Comment the *why*, not the *what*.
+- **No spaghetti, ever.** Code must read cleanly for both humans and agents. Keep functions
+  small and single-purpose; if a module sprawls past easy readability, refactor it before
+  adding more. Clarity is a feature — the next reader is often an AI with no memory of *why*.
 
 ## 6. Definition of done
 
-A change is done when: it works, it respects every §2 constraint, it has tests where it
-matters, `TASKS.md` is updated, and — if it touched a contract — `ARCHITECTURE.md` is
-updated in the same change. PRs/changes stay small and single-purpose; one capability per
-change beats a giant batch.
+A ticket is **not** done until all of these hold (Juan runs this list at the confirm-gate):
+- [ ] It works and respects every §2 hard constraint.
+- [ ] Tests where it matters (Riot service, digest, anything touching a contract); they pass.
+- [ ] Reads cleanly per §5 — no spaghetti; comments explain the *why*.
+- [ ] If it touched a contract, `ARCHITECTURE.md` was updated in the **same** change.
+- [ ] Small and single-purpose — one capability, not a giant batch.
+- [ ] A **completion report** is posted on the Notion ticket (below).
+
+### The completion report — post it on the ticket when you move it to In Review
+
+This is the graphic layer Juan actually reads, and the breadcrumb for debugging if something
+breaks later. Write it in **plain language a non-technical founder can follow** — not a code
+dump — and always include:
+- **What I did** — the change in a sentence or two.
+- **How** — the approach and *why* this way.
+- **What I touched** — every file changed, plus any contract / schema / API impact.
+- **Tests** — what was run and the result (e.g. "16 passed").
+- **Risks / watch-outs** — what could break, what to check, anything deferred or assumed.
+- **Verify** — the exact step Juan can take to confirm it works.
+
+If a later change breaks something, this report is how we trace what moved and when.
 
 ## 7. When to stop and ask Juan (don't guess)
 

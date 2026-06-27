@@ -79,6 +79,10 @@ class CoachRequest(BaseModel):
     # Coaching depth: 1 = free (one leak, focused), 2 = paid (deeper + teammate
     # context). Omit to use the engine default (COACH_TIER). Lets a tester flip depth.
     tier: int | None = None
+    # DEV-mode model override for the haiku/sonnet A/B ('haiku' | 'sonnet' | 'flash' |
+    # full model id). Omit to use the engine default (COACH_MODEL). Production picks the
+    # model server-side by plan, never from the browser (tickets/web-002).
+    model: str | None = None
 
 
 class AskRequest(CoachRequest):
@@ -93,6 +97,8 @@ class AnalyzeRequest(BaseModel):
     message: str = Field("", max_length=4000)
     conversation_id: int | None = None
     tier: int | None = None
+    model: str | None = None
+    model: str | None = None
 
 
 class CoachResponse(BaseModel):
@@ -100,6 +106,7 @@ class CoachResponse(BaseModel):
     source: Literal["llm", "local_fallback"]
     match_id: str | None
     conversation_id: int | None = None   # thread this back to continue the conversation
+    model: str | None = None             # which provider:model produced this (dev visibility)
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -184,19 +191,21 @@ def _coach(
     message: str,
     conversation_id: int | None = None,
     tier: int | None = None,
+    model: str | None = None,
 ) -> CoachResponse:
     # Server-side memory wins; fall back to client-sent history (current web layer).
     server_history = _load_server_history(conversation_id)
     turns = server_history or [{"role": t.role, "content": t.content} for t in history]
 
     try:
-        reply, source = coach_reply(digest, turns, message, tier=tier)
+        reply, source, used_model = coach_reply(digest, turns, message, tier=tier, model=model)
     except CoachingError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     cid = _persist(digest, conversation_id, message, reply)
     return CoachResponse(
-        reply=reply, source=source, match_id=digest.get("match_id"), conversation_id=cid
+        reply=reply, source=source, match_id=digest.get("match_id"),
+        conversation_id=cid, model=used_model,
     )
 
 
@@ -217,14 +226,17 @@ def matches() -> dict[str, list[dict]]:
 def coach(request: CoachRequest) -> CoachResponse:
     """Initial diagnosis for one game. Returns a conversation_id to continue the thread."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, [], request.message, request.conversation_id, request.tier)
+    return _coach(digest, [], request.message, request.conversation_id, request.tier, request.model)
 
 
 @app.post("/coach/ask", response_model=CoachResponse)
 def coach_ask(request: AskRequest) -> CoachResponse:
     """Follow-up Q&A on a game. Pass conversation_id for server-side memory, or history."""
     digest = _require_digest(request.match_id, request.digest, request.use_demo_digest)
-    return _coach(digest, request.history, request.message, request.conversation_id, request.tier)
+    return _coach(
+        digest, request.history, request.message,
+        request.conversation_id, request.tier, request.model,
+    )
 
 
 @app.post("/coach/analyze", response_model=CoachResponse)
@@ -243,4 +255,4 @@ def coach_analyze(request: AnalyzeRequest) -> CoachResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:          # noqa: BLE001 — Riot HTTP errors, network, etc.
         raise HTTPException(status_code=502, detail=f"Riot pull failed: {exc}") from exc
-    return _coach(digest, [], request.message, request.conversation_id, request.tier)
+    return _coach(digest, [], request.message, request.conversation_id, request.tier, request.model)

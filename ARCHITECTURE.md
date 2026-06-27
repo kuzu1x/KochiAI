@@ -378,6 +378,39 @@ spokesperson for numbers it is *handed*, not a source of them.
 
 ---
 
+## 6.3 The request flow — where the two brains meet
+
+One coaching turn is a four-step pipeline. Steps 1–3 are the **logical brain** (cheap,
+deterministic, our compute); step 4 is the **talking brain** (the LLM — the only place tokens
+are spent). Sketched independently by Juan; written down so every agent builds the same flow.
+
+1. **Extract (the "eject" path)** — turn the player's natural-language prompt into structured
+   signals: keywords, intent, entities. Cheap (rules + keyword match + embeddings), *not* an LLM
+   call. This is the NL→structured half that complements the digest's data→structured half.
+2. **Retrieve — hybrid.** Look the signals up against the KB + player profile using BOTH a
+   **keyword index** (sparse: exact tokens like "tempo", "tilt", "JG") AND **embeddings** (dense:
+   catches paraphrases — "I lose my head after a kill" → tilt). Hybrid beats either alone. Returns
+   a small, relevant bundle — *not* the whole history.
+3. **Connect + score.** The logical brain ranks the Leak Profile and surfaces *candidate*
+   connections (co-occurring leaks, correlated keywords) — a weighted **concept graph**, not
+   hand-coded if-then combos that rot on contact with reality.
+4. **Reason + verbalize (the "inject" path).** The LLM reasons over the small bundle and writes
+   the coaching reply. This is the *only* reasoner.
+
+**The load-bearing rule: the logical brain _proposes_, the LLM _concludes_.** If the
+deterministic layer starts drawing conclusions from hand-wired feature combos, it becomes a
+brittle expert system that snaps on the first case reality didn't anticipate. All reasoning in
+one place (the LLM); all math + memory + retrieval in the other (cheap, deterministic). The token
+saving comes from #1–3 handing the LLM a small pre-computed bundle so it never pays tokens to
+compute or recall — this *is* grounding discipline (`KNOWLEDGE_BASE.md §4`), drawn as a flow.
+
+**Build order:** `digest_extractor.py` + the profile store already exist (logical brain, in
+embryo). The *eject* stage (step 1) and the **keyword index** (step 2's sparse half) are the next
+concrete additions — additive, beside the digest extractor, no restructuring. The Shadow LLM stays
+deferred (Phase 3–4); deterministic extraction covers v1 and is what actually saves the tokens.
+
+---
+
 ## 7. Data model (v1, minimal)
 
 ```
@@ -517,7 +550,9 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
 Built on the same boundary. All live in `engine/api.py`; shared logic is in
 `engine/coaching_service.py`. Same `CoachResponse` shape everywhere:
 `{ "reply": string, "source": "llm" | "local_fallback", "match_id": string | null,
-"conversation_id": int | null }`.
+"conversation_id": int | null, "model": string | null }`. (`model` = the `provider:model`
+that produced the reply, e.g. `"claude:claude-haiku-4-5-20251001"`; `null` for the local
+fallback — dev visibility for the model A/B. Requests accept optional `tier` and `model` overrides.)
 
 - `GET /matches` → `{ "matches": [{ match_id, champion, role, win, kda }] }`.
   Lists cached digests so a tester can re-coach any pulled game by `match_id`.

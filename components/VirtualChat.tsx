@@ -10,16 +10,18 @@ import React, {
   useRef,
   useState,
 } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import {
   ListChildComponentProps,
   ListOnItemsRenderedProps,
   ListOnScrollProps,
   VariableSizeList,
 } from "react-window";
+import remarkGfm from "remark-gfm";
 
 export type ViewMode = "consumer" | "dev";
 export type ChatRole = "assistant" | "user";
-export type EngineSource = "llm" | "local_fallback" | "engine_error";
+export type EngineSource = "llm" | "local_fallback" | "engine_error" | "quota_limit";
 
 export type ChatMessage = {
   id: string;
@@ -28,6 +30,7 @@ export type ChatMessage = {
   source?: EngineSource;
   matchId?: string | null;
   conversationId?: number | null;
+  model?: string | null;
   error?: string;
   isPending?: boolean;
 };
@@ -50,6 +53,29 @@ type RowData = {
 const bottomThresholdPx = 30;
 const defaultViewportHeight = 520;
 const heightEstimateCache = new Map<string, number>();
+const markdownAllowedElements = [
+  "a",
+  "blockquote",
+  "br",
+  "code",
+  "del",
+  "em",
+  "li",
+  "ol",
+  "p",
+  "pre",
+  "strong",
+  "ul",
+];
+const markdownComponents: Components = {
+  a({ children, href }) {
+    return (
+      <a href={href} rel="noreferrer" target="_blank">
+        {children}
+      </a>
+    );
+  },
+};
 
 export function estimateRowHeight(message: ChatMessage, viewMode: ViewMode) {
   const cacheKey = [
@@ -60,6 +86,7 @@ export function estimateRowHeight(message: ChatMessage, viewMode: ViewMode) {
     message.source ?? "",
     message.matchId ?? "",
     message.conversationId ?? "",
+    message.model === undefined ? "" : message.model ?? "null",
     message.error ?? "",
     message.isPending ? "pending" : "",
   ].join(":");
@@ -275,6 +302,7 @@ function VirtualChatRow({ data, index, style }: ListChildComponentProps<RowData>
 function MessageBubble({ message, viewMode }: { message: ChatMessage; viewMode: ViewMode }) {
   const displayContent = viewMode === "dev" && message.error ? message.error : message.content;
   const showDebug = viewMode === "dev" && hasDebugChrome(message);
+  const renderMarkdown = message.role === "assistant" && !(viewMode === "dev" && message.error);
 
   return (
     <article className={`chat-bubble message ${message.role}${message.isPending ? " pending" : ""}`}>
@@ -295,10 +323,21 @@ function MessageBubble({ message, viewMode }: { message: ChatMessage; viewMode: 
           <span className="sr-only">Kochi is thinking</span>
         </>
       ) : (
-        <div className="message-body">
-          {messageParagraphs(displayContent).map((paragraph, paragraphIndex) => (
-            <p key={`${message.id}-paragraph-${paragraphIndex}`}>{paragraph}</p>
-          ))}
+        <div className={`message-body ${renderMarkdown ? "markdown-content" : "plain-text"}`}>
+          {renderMarkdown ? (
+            <ReactMarkdown
+              allowedElements={markdownAllowedElements}
+              components={markdownComponents}
+              remarkPlugins={[remarkGfm]}
+              skipHtml
+            >
+              {displayContent}
+            </ReactMarkdown>
+          ) : (
+            messageParagraphs(displayContent).map((paragraph, paragraphIndex) => (
+              <p key={`${message.id}-paragraph-${paragraphIndex}`}>{paragraph}</p>
+            ))
+          )}
         </div>
       )}
 
@@ -306,6 +345,7 @@ function MessageBubble({ message, viewMode }: { message: ChatMessage; viewMode: 
         <div className="message-meta">
           <code>match_id: {debugValue(message.matchId)}</code>
           <code>conversation_id: {debugValue(message.conversationId)}</code>
+          {message.model !== undefined ? <code>model: {debugValue(message.model)}</code> : null}
         </div>
       ) : null}
     </article>
@@ -317,6 +357,7 @@ function hasDebugChrome(message: ChatMessage) {
     message.source !== undefined ||
     message.matchId !== undefined ||
     message.conversationId !== undefined ||
+    message.model !== undefined ||
     Boolean(message.error)
   );
 }

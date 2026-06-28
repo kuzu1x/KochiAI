@@ -44,12 +44,30 @@
     (no client history) kept full continuity.
   - NEXT (Claude/engine): multi-game cold-start (~10–20 games → baseline `PlayerProfile`),
     then memory injection (load profile/open goals into the prompt; check if last goal improved).
-  - NEXT (Juan + Codex/web): **ticket `tickets/web-001-dev-consumer-modes.md`** — adopt
-    `conversation_id`, Enter-to-send, dev_mode vs consumer_mode views. Engine already returns
-    everything both modes need; no engine changes required.
   - **Virtualized chat window (Codex):** added `components/VirtualChat.tsx` with `react-window`
     row virtualization, sticky header/footer layout, lock-to-bottom behavior, dev/consumer row
     chrome, and a focused render-subset test. No engine or API contract change.
+  - **Consumer UI v0.1.1 pass (Codex):** implemented `tickets/web-001-dev-consumer-modes.md`
+    plus Juan's `other resources/codex_UI_v0_1_1.md` direction: durable `conversation_id`
+    pass-through, local visible-chat/session restore, non-destructive dev source tabs,
+    Enter-to-send, consumer/dev chrome split, compact dev controls, first-load horizontal
+    Ask Kochi intro, shared `app/style-tokens.css`, deeper chat gradients, and ambient sakura
+    leaves. No engine or architecture contract change. Checks: `npm run typecheck`, `npm test`,
+    `npm run build`; local web server returned HTTP 200. In-app browser automation timed out
+    while reading page state, so Juan should visually review the running UI at :3000.
+  - **Consumer UI follow-up polish (Codex):** removed the circular brand mark behind the
+    Consumer/Dev toggle, rebuilt the intro shine as text-clipped pink letter illumination
+    with a moving soft halo instead of a rectangular sweep, and deepened the composer/input
+    area with layered gradients, inset shadows, and richer send-button states. No contract
+    change. Checks: `npm run typecheck`, `npm test`, `npm run build`.
+  - **WEB-002 tier wiring + dev-start hardening (Codex):** read Claude's new engine
+    contract/ticket, wired `tier` through the Next.js chat bridge, added a dev-only
+    Tier 1 / Tier 2 toggle, and kept consumer mode locked to `tier: 1`. Diagnosed slow
+    loads/no-CSS restarts as dev-cache churn from scripts deleting `.next`; web/full
+    scripts now keep the cache by default and only clean with `--clean`, while engine
+    reload can be disabled with `--no-reload`. Intro overlay now shows once per tab
+    session and runs shorter. No engine or architecture contract change. Checks:
+    `npm run typecheck`, `npm test`, `npm run build`; live dev CSS returned HTTP 200.
 
 ## NEXT (the build order — validate the coach before plumbing around it)
 1. ~~**Riot pull**~~ DONE — fixtures saved, `engine/riot_service.py` live.

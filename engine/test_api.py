@@ -105,6 +105,29 @@ def test_server_side_memory_threads_a_conversation():
         assert len(repo.get_history(s, cid)) == 4
 
 
+def test_get_conversation_returns_persisted_turns():
+    first = client.post("/coach", json={"message": "review this", "use_demo_digest": True})
+    cid = first.json()["conversation_id"]
+
+    resp = client.get(f"/conversations/{cid}")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == cid
+    assert body["match_id"] == DEMO_DIGEST["match_id"]
+    assert body["messages"][0]["role"] == "user"
+    assert body["messages"][0]["content"] == "review this"
+    assert body["messages"][1]["role"] == "assistant"
+    assert len(body["messages"][1]["content"]) > 0
+
+
+def test_get_conversation_unknown_id_is_404():
+    resp = client.get("/conversations/999999")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Conversation 999999 was not found."
+
+
 def test_digest_persisted_to_db():
     """Coaching a game writes the digest through to the cache table."""
     client.post("/coach", json={"message": "review", "use_demo_digest": True})

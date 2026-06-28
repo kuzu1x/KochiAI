@@ -7,3 +7,8 @@ tsconfig.tsbuildinfo
 
 .env
 .env*.local
+
+# Local working material — keep out of git
+# (exported coaching threads hold real player data; "other resources/" is scratch)
+conversations_*.md
+other resources/

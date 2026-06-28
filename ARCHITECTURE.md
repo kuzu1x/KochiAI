@@ -502,15 +502,25 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
     "message": "What is the one fix?",
     "history": [{ "role": "user", "content": "Review this game" }],
     "matchId": "optional cached digest id",
+    "conversationId": null,
+    "tier": 1,
+    "model": "haiku",
     "useDemoDigest": true,
     "analyzeRiot": false,
     "riot": { "gameName": "Alvarez", "tagLine": "stbc", "platform": "la1", "index": 0 }
   }
   ```
-- Response: `{ "reply": string, "source": "llm" | "local_fallback" | "engine_error", "matchId": string | null }`
+- Response: `{ "reply": string, "source": "llm" | "local_fallback" | "engine_error" | "quota_limit", "matchId": string | null, "conversationId": int | null, "model": string | null }`
+- `model` is a dev-only browser override (`haiku` / `sonnet` / omitted for engine default). Consumer
+  mode sends tier 1 and omits the model override.
+- Engine HTTP 429 quota responses stay HTTP 429 at the browser route, but are rendered as a normal
+  `quota_limit` chat message using the engine's friendly `detail` text.
 - Routing: Riot payload + `analyzeRiot=true` → `/coach/analyze`; existing chat history →
   `/coach/ask`; otherwise → `/coach`.
 - `GET /api/matches` proxies engine `GET /matches`.
+- `GET /api/conversations/{conversationId}` proxies engine `GET /conversations/{conversation_id}`
+  for DevMode recall/comparison. It returns stored turns only; continuing still happens through
+  `POST /api/chat` with the recalled `conversationId`.
 - The browser never receives Riot or LLM credentials and never calls the engine directly.
 
 **Internal engine route**
@@ -524,7 +534,8 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
     "digest": { "optional": "Match Digest object" },
     "use_demo_digest": true,
     "conversation_id": null,
-    "tier": null
+    "tier": null,
+    "model": null
   }
   ```
   (`tier`: `1` = free / focused, `2` = paid / deeper; omit to use the engine default `COACH_TIER`.)
@@ -533,7 +544,9 @@ same hard boundary: browser talks to Next.js; Next.js talks to the Python engine
   {
     "reply": "coach response",
     "source": "llm",
-    "match_id": "DEMO_kochi_yone_mid"
+    "match_id": "DEMO_kochi_yone_mid",
+    "conversation_id": 1,
+    "model": "claude:claude-haiku-4-5-20251001"
   }
   ```
 - Digest resolution order: explicit `digest` → local cached `{match_id}_digest.json` →
@@ -556,6 +569,9 @@ fallback — dev visibility for the model A/B. Requests accept optional `tier` a
 
 - `GET /matches` → `{ "matches": [{ match_id, champion, role, win, kda }] }`.
   Lists cached digests so a tester can re-coach any pulled game by `match_id`.
+- `GET /conversations/{conversation_id}` → `{ id, puuid, match_id, created_at,
+  messages: [{ id, role, content, created_at }] }`. Dev/evaluation read path for recalling
+  stored coaching threads by conversation id. It does not spend quota or call the LLM.
 - `POST /coach/ask` — follow-up Q&A with conversation memory. Body = the `/coach` body
   **plus** `"history": [{ "role": "user"|"assistant", "content": string }]`. The digest is
   injected as grounding context; the conversation (`history` or server-side memory) +

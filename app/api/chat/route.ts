@@ -5,6 +5,8 @@ type ChatPayload = {
   history?: unknown;
   matchId?: unknown;
   conversationId?: unknown;
+  tier?: unknown;
+  model?: unknown;
   useDemoDigest?: unknown;
   analyzeRiot?: unknown;
   riot?: unknown;
@@ -20,6 +22,7 @@ type EngineResponse = {
   source: "llm" | "local_fallback";
   match_id: string | null;
   conversation_id?: number | null;
+  model?: string | null;
 };
 
 type EngineError = {
@@ -44,15 +47,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid conversation id." }, { status: 400 });
   }
 
-  const engineResult = await askEngine(payload, payload.message.trim(), history, conversationId);
+  const tier = parseTier(payload.tier);
+  const model = parseModelOverride(payload.model);
+  if (model === undefined) {
+    return NextResponse.json({ error: "Invalid model override." }, { status: 400 });
+  }
+
+  const engineResult = await askEngine(payload, payload.message.trim(), history, conversationId, tier, model);
 
   if (!engineResult.ok) {
+    if (engineResult.status === 429) {
+      return NextResponse.json(
+        {
+          reply: engineResult.error,
+          source: "quota_limit",
+          matchId: null,
+          conversationId: null,
+          model: null,
+        },
+        { status: 429 },
+      );
+    }
+
     return NextResponse.json(
       {
         error: engineResult.error,
         source: "engine_error",
         matchId: null,
         conversationId: null,
+        model: null,
       },
       { status: engineResult.status },
     );
@@ -63,6 +86,7 @@ export async function POST(request: Request) {
     source: engineResult.data.source,
     matchId: engineResult.data.match_id,
     conversationId: engineResult.data.conversation_id ?? null,
+    model: engineResult.data.model ?? null,
   });
 }
 
@@ -71,6 +95,8 @@ async function askEngine(
   message: string,
   history: ChatTurn[],
   conversationId: number | null,
+  tier: 1 | 2,
+  model: "haiku" | "sonnet" | null,
 ): Promise<
   | { ok: true; data: EngineResponse }
   | { ok: false; error: string; status: number }
@@ -82,11 +108,15 @@ async function askEngine(
   let path = "/coach";
   let body: Record<string, unknown> = {
     message,
+    tier,
     use_demo_digest: useDemoDigest,
   };
 
   if (conversationId !== null) {
     body.conversation_id = conversationId;
+  }
+  if (model !== null) {
+    body.model = model;
   }
 
   if (matchId) {
@@ -106,9 +136,13 @@ async function askEngine(
       platform: riot.platform,
       index: riot.index,
       message,
+      tier,
     };
     if (conversationId !== null) {
       body.conversation_id = conversationId;
+    }
+    if (model !== null) {
+      body.model = model;
     }
   } else if (history.length > 0 || conversationId !== null) {
     path = "/coach/ask";
@@ -141,6 +175,26 @@ async function askEngine(
       status: 503,
     };
   }
+}
+
+function parseTier(value: unknown): 1 | 2 {
+  if (value === 2 || value === "2") {
+    return 2;
+  }
+
+  return 1;
+}
+
+function parseModelOverride(value: unknown): "haiku" | "sonnet" | null | undefined {
+  if (value === undefined || value === null || value === "" || value === "default") {
+    return null;
+  }
+
+  if (value === "haiku" || value === "sonnet") {
+    return value;
+  }
+
+  return undefined;
 }
 
 function parseConversationId(value: unknown): number | null | undefined {

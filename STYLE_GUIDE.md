@@ -1,0 +1,82 @@
+# STYLE_GUIDE.md
+
+> Visual identity rules for Kochi UI work. Read this before changing `app/`,
+> `components/`, or any user-facing web copy/layout. `ARCHITECTURE.md` still
+> owns product contracts; this file owns the look and feel.
+
+## Brand Feel
+
+Kochi should feel like a focused, honest League of Legends coach in a dark chat
+room: calm, sharp, personal, and alive. It is not a stats dashboard and not a
+marketing landing page. The chat is always the main experience.
+
+Use depth, glow, glass, and generous padding to make the interface feel premium,
+but keep the surface practical. The player should see one clear place to talk to
+the coach.
+
+## Core Palette
+
+Use these as the source colors for UI tokens.
+
+| Name | Hex | Usage |
+| --- | --- | --- |
+| Ink Black | `#000000` | Page background, deepest panels |
+| Graphite | `#3B3B3B` | Dark ramps, subtle borders, neutral shadows |
+| Sakura Pink | `#FFB7C5` | Primary brand color, glow, highlights |
+| Japan Red | `#BC002D` | Strong accent, danger/edge, rare emphasis |
+| White | `#FFFFFF` | Logo contrast, highest-emphasis text |
+| Warm Brown | `#3C2525` | Optional warm accent for shadows and depth |
+
+Supporting tones can be derived from black to graphite. Avoid turning the UI into
+a single flat pink-on-black theme; use red, warm brown, graphite, and white to
+keep the palette dimensional.
+
+## Typography
+
+- Logo and display titles: `Cal Sans`.
+- Body, chat, buttons, and controls: `Nunito`.
+- Keep letter spacing at `0`.
+- Do not scale text with viewport width. Use clamp ranges only where text is
+  genuinely display-sized and verify it does not collide on mobile.
+
+Current web fonts:
+
+```html
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+```
+
+## Surfaces
+
+- Cards and framed UI use `8px` radius unless an existing component already needs
+  a pill shape.
+- Use liquid-glass treatment for nav, chat frame, composer, and compact controls:
+  translucent dark fills, soft border highlights, inset light, and blur when safe.
+- Shadows should create vertical depth, not muddy blobs:
+  - Large frame shadow: black with low alpha plus a sakura glow layer.
+  - Text glow: sakura or white, subtle enough to preserve readability.
+  - Interactive controls: slight lift on hover, no layout shift.
+
+## Navbar
+
+MVP navbar is logo-only. Put the Kochi logo at the top of the experience; do not
+repeat "Ask Kochi" as a large hero title on the same first screen. Development
+controls may exist, but they should not visually compete with the logo in the
+consumer UI.
+
+## Chat UI
+
+The chat window should feel deep and alive: layered dark gradients, a faint
+sakura highlight, clean bubbles, and a strong composer. The coach's words are
+the product, so message readability wins over decoration.
+
+Do not add dashboard panels, large stats cards, or generic feature explainer
+text to the first screen. If a visual element does not make the coaching feel
+sharper, more honest, or more personal, leave it out.
+
+## Experimental Ambience
+
+Sakura leaves and entrance animation are allowed as visual experiments. They must
+respect reduced-motion preferences and should be easy to tone down if they
+distract from the chat.

@@ -1,12 +1,24 @@
 "use client";
 
 import VirtualChat from "@/components/VirtualChat";
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import {
+  FormEvent,
+  KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 type ChatRole = "assistant" | "user";
 type SourceMode = "demo" | "cached" | "riot";
+type ConsumerSource = "demo" | "riot";
 type ViewMode = "consumer" | "dev";
-type EngineSource = "llm" | "local_fallback" | "engine_error";
+type DevPanel = "iteration" | "recall" | "ab";
+type EngineSource = "llm" | "local_fallback" | "engine_error" | "quota_limit";
+type Tier = 1 | 2;
+type ModelOverride = "default" | "haiku" | "sonnet";
 
 type ChatMessage = {
   id: string;
@@ -15,6 +27,7 @@ type ChatMessage = {
   source?: EngineSource;
   matchId?: string | null;
   conversationId?: number | null;
+  model?: string | null;
   error?: string;
 };
 
@@ -43,6 +56,8 @@ type ChatPayload = {
   history?: ChatTurn[];
   matchId?: string;
   conversationId?: number;
+  tier: Tier;
+  model?: Exclude<ModelOverride, "default">;
   useDemoDigest?: boolean;
   analyzeRiot?: boolean;
   riot?: {
@@ -59,10 +74,47 @@ type ChatResponse = {
   source?: EngineSource | "web_mock";
   matchId?: string | null;
   conversationId?: number | null;
+  model?: string | null;
+};
+
+type RecallSlot = "left" | "right";
+
+type ConversationRecallTurn = {
+  id: number;
+  role: ChatRole;
+  content: string;
+  createdAt: string;
+};
+
+type ConversationRecall = {
+  id: number;
+  puuid: string;
+  matchId: string | null;
+  createdAt: string;
+  messages: ConversationRecallTurn[];
+};
+
+const recallSlots = ["left", "right"] as const;
+const devPanels: Record<DevPanel, { label: string; description: string }> = {
+  iteration: {
+    label: "Iteration",
+    description: "Tune source, model, and tier for a fresh review.",
+  },
+  recall: {
+    label: "Recall",
+    description: "Load one stored conversation and continue it with its original context.",
+  },
+  ab: {
+    label: "A/B",
+    description: "Load two stored conversations side by side for comparison.",
+  },
 };
 
 const viewModeStorageKey = "kochi:view-mode";
 const activeSessionStorageKey = "kochi:active-session";
+const messagesStorageKey = "kochi:messages";
+const introSeenStorageKey = "kochi:intro-seen";
+const introDurationMs = 1800;
 
 const starterMessages: ChatMessage[] = [
   {
@@ -73,13 +125,20 @@ const starterMessages: ChatMessage[] = [
   },
 ];
 
-const promptChips = [
-  "Review this game",
-  "Why did I die so much?",
-  "What is the one fix?",
-];
-
 const regionOptions = ["la1", "na1", "euw1", "eun1", "br1", "kr", "jp1", "la2"];
+
+const sakuraLeaves = [
+  { left: 6, delay: 0, duration: 13, drift: 4, size: 0.72, rotate: 16 },
+  { left: 13, delay: 3.1, duration: 16, drift: -3, size: 0.54, rotate: -22 },
+  { left: 20, delay: 1.4, duration: 14, drift: 5, size: 0.62, rotate: 36 },
+  { left: 31, delay: 4.8, duration: 18, drift: -4, size: 0.5, rotate: 12 },
+  { left: 42, delay: 0.8, duration: 15, drift: 3, size: 0.68, rotate: -30 },
+  { left: 54, delay: 5.6, duration: 19, drift: -5, size: 0.56, rotate: 25 },
+  { left: 63, delay: 2.2, duration: 13, drift: 4, size: 0.74, rotate: -18 },
+  { left: 72, delay: 6.5, duration: 17, drift: -3, size: 0.52, rotate: 40 },
+  { left: 82, delay: 1.1, duration: 16, drift: 5, size: 0.64, rotate: -8 },
+  { left: 91, delay: 4.2, duration: 18, drift: -4, size: 0.58, rotate: 24 },
+];
 
 function makeId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -105,6 +164,37 @@ function chatHistory(messages: ChatMessage[]) {
 
 function isViewMode(value: string | null): value is ViewMode {
   return value === "consumer" || value === "dev";
+}
+
+function isChatRole(value: unknown): value is ChatRole {
+  return value === "assistant" || value === "user";
+}
+
+function isEngineSource(value: unknown): value is EngineSource {
+  return (
+    value === "llm" ||
+    value === "local_fallback" ||
+    value === "engine_error" ||
+    value === "quota_limit"
+  );
+}
+
+function isModelOverride(value: string): value is ModelOverride {
+  return value === "default" || value === "haiku" || value === "sonnet";
+}
+
+function parseRiotId(value: string) {
+  const [gameName, ...tagParts] = value.split("#");
+  const tagLine = tagParts.join("#").trim();
+
+  if (!gameName.trim() || !tagLine) {
+    return null;
+  }
+
+  return {
+    gameName: gameName.trim(),
+    tagLine: tagLine.replace(/^#/, "").trim(),
+  };
 }
 
 function parseStoredActiveSession(value: string | null): ActiveSession | null {
@@ -140,6 +230,147 @@ function parseStoredActiveSession(value: string | null): ActiveSession | null {
   return null;
 }
 
+function parseStoredMessages(value: string | null): ChatMessage[] | null {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const messages = JSON.parse(value) as unknown;
+    if (!Array.isArray(messages)) {
+      return null;
+    }
+
+    const parsed: ChatMessage[] = [];
+    for (const item of messages) {
+      if (typeof item !== "object" || item === null) {
+        return null;
+      }
+
+      const message = item as Record<string, unknown>;
+      if (
+        typeof message.id !== "string" ||
+        !isChatRole(message.role) ||
+        typeof message.content !== "string"
+      ) {
+        return null;
+      }
+
+      parsed.push({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        source: isEngineSource(message.source) ? message.source : undefined,
+        matchId:
+          message.matchId === null || typeof message.matchId === "string"
+            ? message.matchId
+            : undefined,
+        conversationId:
+          message.conversationId === null ||
+          (typeof message.conversationId === "number" &&
+            Number.isInteger(message.conversationId) &&
+            message.conversationId > 0)
+            ? message.conversationId
+            : undefined,
+        model:
+          message.model === null || typeof message.model === "string"
+            ? message.model
+            : undefined,
+        error: typeof message.error === "string" ? message.error : undefined,
+      });
+    }
+
+    return parsed.length > 0 ? parsed.slice(-200) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseConversationRecall(value: unknown): ConversationRecall | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const data = value as Record<string, unknown>;
+  if (
+    typeof data.id !== "number" ||
+    !Number.isInteger(data.id) ||
+    data.id <= 0 ||
+    typeof data.puuid !== "string" ||
+    !(data.matchId === null || typeof data.matchId === "string") ||
+    typeof data.createdAt !== "string" ||
+    !Array.isArray(data.messages)
+  ) {
+    return null;
+  }
+
+  const messages: ConversationRecallTurn[] = [];
+  for (const item of data.messages) {
+    if (typeof item !== "object" || item === null) {
+      return null;
+    }
+
+    const turn = item as Record<string, unknown>;
+    if (
+      typeof turn.id !== "number" ||
+      !Number.isInteger(turn.id) ||
+      turn.id <= 0 ||
+      !isChatRole(turn.role) ||
+      typeof turn.content !== "string" ||
+      typeof turn.createdAt !== "string"
+    ) {
+      return null;
+    }
+
+    messages.push({
+      id: turn.id,
+      role: turn.role,
+      content: turn.content,
+      createdAt: turn.createdAt,
+    });
+  }
+
+  return {
+    id: data.id,
+    puuid: data.puuid,
+    matchId: data.matchId,
+    createdAt: data.createdAt,
+    messages,
+  };
+}
+
+function conversationLabel(slot: RecallSlot) {
+  return slot === "left" ? "Conversation A" : "Conversation B";
+}
+
+function formatConversationTime(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function conversationTurnCount(count: number) {
+  return count === 1 ? "1 turn" : `${count} turns`;
+}
+
+function apiErrorMessage(value: unknown, fallback: string) {
+  if (typeof value === "object" && value !== null && "error" in value) {
+    const error = (value as { error?: unknown }).error;
+    if (typeof error === "string" && error.trim().length > 0) {
+      return error;
+    }
+  }
+
+  return fallback;
+}
+
 function debugValue(value: string | number | null | undefined) {
   return value === null || value === undefined || value === "" ? "null" : String(value);
 }
@@ -158,8 +389,33 @@ export default function Home() {
   const [tagLine, setTagLine] = useState("");
   const [platform, setPlatform] = useState("la1");
   const [matchIndex, setMatchIndex] = useState(0);
+  const [consumerSource, setConsumerSource] = useState<ConsumerSource>("demo");
+  const [riotId, setRiotId] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("consumer");
+  const [devPanel, setDevPanel] = useState<DevPanel>("iteration");
+  const [tier, setTier] = useState<Tier>(1);
+  const [modelOverride, setModelOverride] = useState<ModelOverride>("default");
+  const [quotaMessage, setQuotaMessage] = useState<string | null>(null);
+  const [recallInputs, setRecallInputs] = useState<Record<RecallSlot, string>>({
+    left: "",
+    right: "",
+  });
+  const [recallConversations, setRecallConversations] = useState<
+    Record<RecallSlot, ConversationRecall | null>
+  >({
+    left: null,
+    right: null,
+  });
+  const [recallErrors, setRecallErrors] = useState<Record<RecallSlot, string | null>>({
+    left: null,
+    right: null,
+  });
+  const [recallLoading, setRecallLoading] = useState<Record<RecallSlot, boolean>>({
+    left: false,
+    right: false,
+  });
   const [hasLoadedLocalState, setHasLoadedLocalState] = useState(false);
+  const [showIntro, setShowIntro] = useState(false);
 
   const canSend = useMemo(() => draft.trim().length > 0 && !isSending, [draft, isSending]);
   const cachedMatch = matches.find((match) => match.match_id === selectedMatchId);
@@ -170,7 +426,22 @@ export default function Home() {
       return isViewMode(stored) ? stored : current;
     });
     setActiveSession(parseStoredActiveSession(window.localStorage.getItem(activeSessionStorageKey)));
+    setMessages(parseStoredMessages(window.localStorage.getItem(messagesStorageKey)) ?? starterMessages);
     setHasLoadedLocalState(true);
+
+    const shouldSkipIntro =
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      window.sessionStorage.getItem(introSeenStorageKey) === "1";
+
+    if (shouldSkipIntro) {
+      setShowIntro(false);
+      return;
+    }
+
+    setShowIntro(true);
+    window.sessionStorage.setItem(introSeenStorageKey, "1");
+    const introTimer = window.setTimeout(() => setShowIntro(false), introDurationMs);
+    return () => window.clearTimeout(introTimer);
   }, []);
 
   useEffect(() => {
@@ -192,6 +463,14 @@ export default function Home() {
       window.localStorage.removeItem(activeSessionStorageKey);
     }
   }, [activeSession, hasLoadedLocalState]);
+
+  useEffect(() => {
+    if (!hasLoadedLocalState) {
+      return;
+    }
+
+    window.localStorage.setItem(messagesStorageKey, JSON.stringify(messages.slice(-200)));
+  }, [hasLoadedLocalState, messages]);
 
   useEffect(() => {
     if (viewMode === "dev" && matches.length === 0) {
@@ -220,7 +499,71 @@ export default function Home() {
     }
   }
 
-  async function sendMessage(message: string, startNew = false) {
+  async function loadConversation(slot: RecallSlot) {
+    const conversationId = recallInputs[slot].trim();
+
+    if (!/^[1-9]\d*$/.test(conversationId)) {
+      setRecallErrors((current) => ({
+        ...current,
+        [slot]: "Enter a valid conversation ID.",
+      }));
+      return;
+    }
+
+    setRecallLoading((current) => ({ ...current, [slot]: true }));
+    setRecallErrors((current) => ({ ...current, [slot]: null }));
+
+    try {
+      const response = await fetch(`/api/conversations/${conversationId}`, { cache: "no-store" });
+      const data = (await response.json()) as unknown;
+
+      if (!response.ok) {
+        throw new Error(apiErrorMessage(data, "Could not load that conversation."));
+      }
+
+      const conversation = parseConversationRecall(data);
+      if (!conversation) {
+        throw new Error("Conversation response was not readable.");
+      }
+
+      setRecallConversations((current) => ({ ...current, [slot]: conversation }));
+      setRecallInputs((current) => ({ ...current, [slot]: String(conversation.id) }));
+    } catch (error) {
+      setRecallConversations((current) => ({ ...current, [slot]: null }));
+      setRecallErrors((current) => ({
+        ...current,
+        [slot]: error instanceof Error ? error.message : "Could not load that conversation.",
+      }));
+    } finally {
+      setRecallLoading((current) => ({ ...current, [slot]: false }));
+    }
+  }
+
+  function continueConversation(conversation: ConversationRecall) {
+    const recalledMessages: ChatMessage[] = conversation.messages.map((message) => ({
+      id: `recall-${conversation.id}-${message.id}`,
+      role: message.role,
+      content: message.content,
+      matchId: conversation.matchId,
+      conversationId: conversation.id,
+    }));
+
+    setQuotaMessage(null);
+    setActiveSession({
+      kind: conversation.matchId ? "match" : "demo",
+      label: `Conversation ${conversation.id}`,
+      matchId: conversation.matchId,
+      conversationId: conversation.id,
+    });
+    setMessages(recalledMessages.length > 0 ? recalledMessages : starterMessages);
+  }
+
+  async function sendMessage(
+    message: string,
+    options: { consumerSource?: ConsumerSource; startNew?: boolean } = {},
+  ) {
+    const startNew = options.startNew ?? false;
+    const sourceForRequest = options.consumerSource ?? consumerSource;
     const cleanMessage = message.trim();
 
     if (cleanMessage.length === 0 || isSending) {
@@ -244,7 +587,7 @@ export default function Home() {
     setIsSending(true);
 
     try {
-      const payload = buildChatPayload(cleanMessage, previousMessages, startNew);
+      const payload = buildChatPayload(cleanMessage, previousMessages, startNew, sourceForRequest);
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: {
@@ -254,17 +597,36 @@ export default function Home() {
       });
       const data = (await response.json()) as ChatResponse;
 
+      if (response.status === 429) {
+        const limitMessage =
+          data.reply ?? data.error ?? "You've hit today's limit. It resets tomorrow.";
+        setQuotaMessage("Daily limit reached. It resets tomorrow.");
+        setMessages((current) => [
+          ...current,
+          {
+            id: makeId("assistant-limit"),
+            role: "assistant",
+            source: "quota_limit",
+            content: limitMessage,
+            model: data.model ?? null,
+          },
+        ]);
+        return;
+      }
+
       if (!response.ok || !data.reply) {
         throw new Error(data.error ?? "Kochi could not answer.");
       }
 
+      setQuotaMessage(null);
       const reply = data.reply;
       const matchId = data.matchId ?? payload.matchId ?? null;
       const conversationId = data.conversationId ?? payload.conversationId ?? null;
       const source = data.source === "web_mock" ? "engine_error" : data.source;
+      const model = data.model ?? null;
       const nextSession =
         startNew || !activeSession
-          ? makeSession(matchId, conversationId)
+          ? makeSession(matchId, conversationId, payload)
           : {
               ...activeSession,
               matchId: matchId ?? activeSession.matchId,
@@ -282,9 +644,11 @@ export default function Home() {
           source,
           matchId,
           conversationId,
+          model,
         },
       ]);
     } catch (error) {
+      setQuotaMessage(null);
       const rawError =
         error instanceof Error ? `Engine error: ${error.message}` : "Engine error: Kochi could not answer.";
 
@@ -303,12 +667,24 @@ export default function Home() {
     }
   }
 
-  function buildChatPayload(message: string, previousMessages: ChatMessage[], startNew: boolean): ChatPayload {
+  function buildChatPayload(
+    message: string,
+    previousMessages: ChatMessage[],
+    startNew: boolean,
+    sourceForRequest: ConsumerSource,
+  ): ChatPayload {
+    const activeTier = viewMode === "dev" ? tier : 1;
+    const activeModel = viewMode === "dev" && modelOverride !== "default" ? modelOverride : undefined;
+
     if (!startNew && activeSession) {
       const payload: ChatPayload = {
         message,
         history: chatHistory(previousMessages),
+        tier: activeTier,
       };
+      if (activeModel) {
+        payload.model = activeModel;
+      }
 
       if (activeSession.conversationId !== null) {
         payload.conversationId = activeSession.conversationId;
@@ -330,8 +706,27 @@ export default function Home() {
     }
 
     if (viewMode === "consumer") {
+      if (sourceForRequest === "riot") {
+        const riot = parseRiotId(riotId);
+        if (!riot) {
+          throw new Error("Enter your Riot ID as gameName#tagLine before analyzing.");
+        }
+
+        return {
+          message,
+          analyzeRiot: true,
+          tier: 1,
+          riot: {
+            ...riot,
+            platform,
+            index: 0,
+          },
+        };
+      }
+
       return {
         message,
+        tier: 1,
         useDemoDigest: true,
       };
     }
@@ -344,6 +739,8 @@ export default function Home() {
       return {
         message,
         matchId: selectedMatchId,
+        tier: activeTier,
+        ...(activeModel ? { model: activeModel } : {}),
         useDemoDigest: false,
       };
     }
@@ -352,6 +749,8 @@ export default function Home() {
       return {
         message,
         analyzeRiot: true,
+        tier: activeTier,
+        ...(activeModel ? { model: activeModel } : {}),
         riot: {
           gameName,
           tagLine,
@@ -363,12 +762,27 @@ export default function Home() {
 
     return {
       message,
+      tier: activeTier,
+      ...(activeModel ? { model: activeModel } : {}),
       useDemoDigest: true,
     };
   }
 
-  function makeSession(matchId: string | null | undefined, conversationId: number | null | undefined): ActiveSession {
-    if (viewMode === "consumer" || mode === "demo") {
+  function makeSession(
+    matchId: string | null | undefined,
+    conversationId: number | null | undefined,
+    payload: ChatPayload,
+  ): ActiveSession {
+    if (payload.analyzeRiot && payload.riot) {
+      return {
+        kind: "match",
+        label: `${payload.riot.gameName}#${payload.riot.tagLine}`,
+        matchId: matchId ?? null,
+        conversationId: conversationId ?? null,
+      };
+    }
+
+    if (mode === "demo" || payload.useDemoDigest === true) {
       return {
         kind: "demo",
         label: "Demo game",
@@ -396,7 +810,7 @@ export default function Home() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void sendMessage(draft, false);
+    void sendMessage(draft);
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -406,29 +820,114 @@ export default function Home() {
 
     event.preventDefault();
     if (canSend) {
-      void sendMessage(draft, false);
+      void sendMessage(draft);
     }
   }
 
-  function resetConversation(nextMode: SourceMode) {
+  function selectSourceMode(nextMode: SourceMode) {
     setMode(nextMode);
-    setMessages(starterMessages);
-    setActiveSession(null);
-    setDraft("");
+    if (nextMode === "cached" && matches.length === 0) {
+      void loadMatches();
+    }
+  }
+
+  function renderRecallSlot(slot: RecallSlot, label: string) {
+    const conversation = recallConversations[slot];
+
+    return (
+      <section className="recall-column" aria-label={label} key={slot}>
+        <div className="recall-controls">
+          <label className="field recall-id-field">
+            <span>{label}</span>
+            <input
+              inputMode="numeric"
+              onChange={(event) =>
+                setRecallInputs((current) => ({
+                  ...current,
+                  [slot]: event.target.value,
+                }))
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void loadConversation(slot);
+                }
+              }}
+              pattern="[0-9]*"
+              placeholder="42"
+              value={recallInputs[slot]}
+            />
+          </label>
+          <button
+            className="secondary-button recall-load"
+            disabled={recallLoading[slot]}
+            onClick={() => void loadConversation(slot)}
+            type="button"
+          >
+            {recallLoading[slot] ? "Loading" : "Load"}
+          </button>
+        </div>
+
+        {recallErrors[slot] ? <p className="inline-error">{recallErrors[slot]}</p> : null}
+
+        {conversation ? (
+          <div className="recall-result">
+            <div className="recall-summary">
+              <div className="recall-meta">
+                <code>conversation_id: {conversation.id}</code>
+                <code>match_id: {debugValue(conversation.matchId)}</code>
+                <span>{conversationTurnCount(conversation.messages.length)}</span>
+                <span>{formatConversationTime(conversation.createdAt)}</span>
+              </div>
+              <button
+                className="primary-action recall-continue"
+                disabled={isSending}
+                onClick={() => continueConversation(conversation)}
+                type="button"
+              >
+                Continue
+              </button>
+            </div>
+
+            <div className="recall-transcript">
+              {conversation.messages.length > 0 ? (
+                conversation.messages.map((message) => (
+                  <article className={`recall-turn ${message.role}`} key={message.id}>
+                    <span>{message.role === "assistant" ? "Kochi" : "You"}</span>
+                    <p>{message.content}</p>
+                  </article>
+                ))
+              ) : (
+                <p className="recall-empty">No turns stored yet.</p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="recall-placeholder">
+            <span>Load a conversation ID.</span>
+          </div>
+        )}
+      </section>
+    );
   }
 
   const appClassName = `app-shell ${viewMode === "consumer" ? "consumer-shell" : "dev-shell"}`;
+  const activeDevPanel = devPanels[devPanel];
+  const activeRecallSlots: readonly RecallSlot[] = devPanel === "ab" ? recallSlots : ["left"];
 
   return (
-    <main className={appClassName}>
-      <header className="app-header">
-        <section className="hero" aria-labelledby="kochi-title">
-          <div className="brand-mark" aria-hidden="true" />
-          <div className="hero-content">
-            <div className="title-stack">
-              <p className="eyebrow">League coaching, post-game only</p>
-              <h1 id="kochi-title">Ask Kochi</h1>
-            </div>
+    <>
+      {showIntro ? <IntroOverlay /> : null}
+      <main className={appClassName}>
+        <SakuraLeaves />
+        <header className="app-header">
+          <nav className="brand-navbar" aria-label="Ask Kochi">
+            <a className="brand-logo" href="/" aria-label="Ask Kochi home">
+              <img alt="Ask Kochi" src="/askkochilogo.png?v=ko19-logo-mask" />
+            </a>
+          </nav>
+
+          <div className="dev-toolbar" aria-label="Developer view controls">
             <div className="view-toggle" role="group" aria-label="View mode">
               <button
                 aria-pressed={viewMode === "consumer"}
@@ -448,155 +947,337 @@ export default function Home() {
               </button>
             </div>
           </div>
-        </section>
 
-        {viewMode === "dev" ? (
-          <section className="source-panel" aria-label="Game source">
-            <div className="mode-row" role="tablist" aria-label="Game source mode">
-              <button
-                className={mode === "demo" ? "mode active" : "mode"}
-                onClick={() => resetConversation("demo")}
-                type="button"
-              >
-                Demo
-              </button>
-              <button
-                className={mode === "cached" ? "mode active" : "mode"}
-                onClick={() => resetConversation("cached")}
-                type="button"
-              >
-                Cached
-              </button>
-              <button
-                className={mode === "riot" ? "mode active" : "mode"}
-                onClick={() => resetConversation("riot")}
-                type="button"
-              >
-                Riot ID
-              </button>
-            </div>
-
-            {mode === "cached" ? (
-              <div className="source-grid">
-                <label className="field">
-                  <span>Cached match</span>
-                  <select value={selectedMatchId} onChange={(event) => setSelectedMatchId(event.target.value)}>
-                    {matches.length === 0 ? <option value="">No cached matches</option> : null}
-                    {matches.map((match) => (
-                      <option key={match.match_id ?? "unknown"} value={match.match_id ?? ""}>
-                        {describeMatch(match)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="secondary-button" onClick={() => void loadMatches()} type="button">
-                  Refresh
+          {viewMode === "consumer" ? (
+            <section className="consumer-source-panel" aria-label="Consumer game source">
+              <div className="consumer-source-tabs" role="group" aria-label="Consumer game source mode">
+                <button
+                  aria-pressed={consumerSource === "demo"}
+                  className={consumerSource === "demo" ? "active" : ""}
+                  onClick={() => setConsumerSource("demo")}
+                  type="button"
+                >
+                  Demo
+                </button>
+                <button
+                  aria-pressed={consumerSource === "riot"}
+                  className={consumerSource === "riot" ? "active" : ""}
+                  onClick={() => setConsumerSource("riot")}
+                  type="button"
+                >
+                  Riot ID
                 </button>
               </div>
-            ) : null}
 
-            {mode === "riot" ? (
-              <div className="source-grid riot-grid">
-                <label className="field">
-                  <span>Game name</span>
-                  <input value={gameName} onChange={(event) => setGameName(event.target.value)} placeholder="Alvarez" />
-                </label>
-                <label className="field short-field">
-                  <span>Tag</span>
-                  <input value={tagLine} onChange={(event) => setTagLine(event.target.value)} placeholder="stbc" />
-                </label>
-                <label className="field short-field">
-                  <span>Region</span>
-                  <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
-                    {regionOptions.map((region) => (
-                      <option key={region} value={region}>
-                        {region.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field short-field">
-                  <span>Ranked game</span>
-                  <input
-                    min={1}
-                    max={20}
-                    onChange={(event) => setMatchIndex(Math.max(0, Number(event.target.value) - 1))}
-                    type="number"
-                    value={matchIndex + 1}
-                  />
-                </label>
+              {consumerSource === "riot" ? (
+                <div className="consumer-riot-grid">
+                  <label className="field">
+                    <span>Riot ID</span>
+                    <input
+                      onChange={(event) => setRiotId(event.target.value)}
+                      placeholder="gameName#tagLine"
+                      value={riotId}
+                    />
+                  </label>
+                  <label className="field short-field">
+                    <span>Region</span>
+                    <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+                      {regionOptions.map((region) => (
+                        <option key={region} value={region}>
+                          {region.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="primary-action"
+                    disabled={isSending}
+                    onClick={() => {
+                      void sendMessage("Review this game and give me the diagnosis.", {
+                        consumerSource: "riot",
+                        startNew: true,
+                      });
+                    }}
+                    type="button"
+                  >
+                    Connect Riot ID
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="secondary-button consumer-demo-button"
+                  disabled={isSending}
+                  onClick={() => {
+                    void sendMessage("Review this demo game and give me the diagnosis.", {
+                      consumerSource: "demo",
+                      startNew: true,
+                    });
+                  }}
+                  type="button"
+                >
+                  Review demo game
+                </button>
+              )}
+            </section>
+          ) : null}
+
+          {viewMode === "dev" ? (
+            <section className="source-panel" aria-label="Developer review tools">
+              <div className="dev-mode-header">
+                <div className="dev-mode-switch" role="group" aria-label="Developer tool mode">
+                  {(Object.keys(devPanels) as DevPanel[]).map((panel) => (
+                    <button
+                      aria-pressed={devPanel === panel}
+                      className={devPanel === panel ? "active" : ""}
+                      key={panel}
+                      onClick={() => setDevPanel(panel)}
+                      type="button"
+                    >
+                      {devPanels[panel].label}
+                    </button>
+                  ))}
+                </div>
+                <p className="dev-mode-note">{activeDevPanel.description}</p>
               </div>
-            ) : null}
 
-            <div className="source-actions">
-              <button
-                className="primary-action"
-                disabled={isSending}
-                onClick={() => {
-                  void sendMessage("Review this game and give me the diagnosis.", true);
-                }}
-                type="button"
-              >
-                {mode === "riot" ? "Analyze ranked match" : "Review game"}
+              <div className="dev-panel-body">
+                {devPanel === "iteration" ? (
+                  <div className="iteration-panel">
+                    <div className="dev-control-bar">
+                      <div className="mode-row" role="tablist" aria-label="Game source mode">
+                        <button
+                          className={mode === "demo" ? "mode active" : "mode"}
+                          onClick={() => selectSourceMode("demo")}
+                          type="button"
+                        >
+                          Demo
+                        </button>
+                        <button
+                          className={mode === "cached" ? "mode active" : "mode"}
+                          onClick={() => selectSourceMode("cached")}
+                          type="button"
+                        >
+                          Cached
+                        </button>
+                        <button
+                          className={mode === "riot" ? "mode active" : "mode"}
+                          onClick={() => selectSourceMode("riot")}
+                          type="button"
+                        >
+                          Riot ID
+                        </button>
+                      </div>
+
+                      <label className="field dev-model-field">
+                        <span>Model</span>
+                        <select
+                          value={modelOverride}
+                          onChange={(event) => {
+                            const nextModel = event.target.value;
+                            if (isModelOverride(nextModel)) {
+                              setModelOverride(nextModel);
+                            }
+                          }}
+                        >
+                          <option value="default">Engine default</option>
+                          <option value="haiku">Haiku</option>
+                          <option value="sonnet">Sonnet</option>
+                        </select>
+                      </label>
+
+                      <div className="tier-toggle" role="group" aria-label="Coaching tier">
+                        <button
+                          aria-pressed={tier === 1}
+                          className={tier === 1 ? "active" : ""}
+                          onClick={() => setTier(1)}
+                          type="button"
+                        >
+                          Tier 1
+                        </button>
+                        <button
+                          aria-pressed={tier === 2}
+                          className={tier === 2 ? "active" : ""}
+                          onClick={() => setTier(2)}
+                          type="button"
+                        >
+                          Tier 2
+                        </button>
+                      </div>
+                    </div>
+
+                    {mode === "cached" ? (
+                      <div className="source-grid">
+                        <label className="field">
+                          <span>Cached match</span>
+                          <select
+                            value={selectedMatchId}
+                            onChange={(event) => setSelectedMatchId(event.target.value)}
+                          >
+                            {matches.length === 0 ? <option value="">No cached matches</option> : null}
+                            {matches.map((match) => (
+                              <option key={match.match_id ?? "unknown"} value={match.match_id ?? ""}>
+                                {describeMatch(match)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button className="secondary-button" onClick={() => void loadMatches()} type="button">
+                          Refresh
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {mode === "riot" ? (
+                      <div className="source-grid riot-grid">
+                        <label className="field">
+                          <span>Game name</span>
+                          <input
+                            value={gameName}
+                            onChange={(event) => setGameName(event.target.value)}
+                            placeholder="Alvarez"
+                          />
+                        </label>
+                        <label className="field short-field">
+                          <span>Tag</span>
+                          <input value={tagLine} onChange={(event) => setTagLine(event.target.value)} placeholder="stbc" />
+                        </label>
+                        <label className="field short-field">
+                          <span>Region</span>
+                          <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+                            {regionOptions.map((region) => (
+                              <option key={region} value={region}>
+                                {region.toUpperCase()}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field short-field">
+                          <span>Ranked game</span>
+                          <input
+                            min={1}
+                            max={20}
+                            onChange={(event) => setMatchIndex(Math.max(0, Number(event.target.value) - 1))}
+                            type="number"
+                            value={matchIndex + 1}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+
+                    <div className="source-actions">
+                      <button
+                        className="primary-action"
+                        disabled={isSending}
+                        onClick={() => {
+                          void sendMessage("Review this game and give me the diagnosis.", { startNew: true });
+                        }}
+                        type="button"
+                      >
+                        {mode === "riot" ? "Analyze ranked match" : "Review game"}
+                      </button>
+                      <span className="session-label">
+                        {activeSession ? `Active: ${activeSession.label}` : "No active review"}
+                      </span>
+                    </div>
+
+                    <div className="debug-strip" aria-label="Active review debug details">
+                      <code>match_id: {debugValue(activeSession?.matchId)}</code>
+                      <code>conversation_id: {debugValue(activeSession?.conversationId)}</code>
+                      <code>tier: {tier}</code>
+                      <code>model: {modelOverride}</code>
+                    </div>
+
+                    {matchesError ? <p className="inline-error">{matchesError}</p> : null}
+                  </div>
+                ) : (
+                  <div
+                    className={`conversation-recall ${devPanel === "recall" ? "single-recall" : "ab-recall"}`}
+                    aria-label={devPanel === "recall" ? "Conversation recall" : "Conversation comparison"}
+                  >
+                    <div className="recall-columns">
+                      {activeRecallSlots.map((slot) =>
+                        renderRecallSlot(slot, devPanel === "recall" ? "Conversation ID" : conversationLabel(slot)),
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : null}
+        </header>
+
+        <section className="chat-panel" aria-label="Kochi chat">
+          <VirtualChat
+            isThinking={isSending}
+            messages={messages}
+            scrollContainerRef={chatScrollRef}
+            viewMode={viewMode}
+          />
+        </section>
+
+        <footer className="chat-footer">
+          <form className="composer" onSubmit={handleSubmit}>
+            <label className="sr-only" htmlFor="kochi-input">
+              What can Kochi assist you with today?
+            </label>
+            <div className="input-row">
+              <textarea
+                id="kochi-input"
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                placeholder="Ask a follow-up about the current review..."
+                rows={2}
+                value={draft}
+              />
+              <button aria-label="Send message" disabled={!canSend} type="submit">
+                <svg aria-hidden="true" className="send-icon" viewBox="0 0 24 24">
+                  <path d="M5 12h12" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
               </button>
-              <span className="session-label">
-                {activeSession ? `Active: ${activeSession.label}` : "No active review"}
-              </span>
             </div>
+            {quotaMessage ? (
+              <p className="limit-note" aria-live="polite">
+                {quotaMessage}
+              </p>
+            ) : null}
+          </form>
+        </footer>
+      </main>
+    </>
+  );
+}
 
-            <div className="debug-strip" aria-label="Active review debug details">
-              <code>match_id: {debugValue(activeSession?.matchId)}</code>
-              <code>conversation_id: {debugValue(activeSession?.conversationId)}</code>
-            </div>
+function IntroOverlay() {
+  return (
+    <div className="intro-overlay" aria-hidden="true">
+      <span className="intro-wordmark" data-text="Ask Kochi">
+        Ask Kochi
+      </span>
+    </div>
+  );
+}
 
-            {matchesError ? <p className="inline-error">{matchesError}</p> : null}
-          </section>
-        ) : null}
-      </header>
-
-      <section className="chat-panel" aria-label="Kochi chat">
-        <VirtualChat
-          isThinking={isSending}
-          messages={messages}
-          scrollContainerRef={chatScrollRef}
-          viewMode={viewMode}
+function SakuraLeaves() {
+  return (
+    <div className="sakura-field" aria-hidden="true">
+      {sakuraLeaves.map((leaf, index) => (
+        <span
+          className="sakura-leaf"
+          key={`sakura-leaf-${index}`}
+          style={
+            {
+              "--leaf-delay": `${leaf.delay}s`,
+              "--leaf-drift": `${leaf.drift}rem`,
+              "--leaf-drift-end": `${leaf.drift * -1}rem`,
+              "--leaf-duration": `${leaf.duration}s`,
+              "--leaf-left": `${leaf.left}%`,
+              "--leaf-rotate": `${leaf.rotate}deg`,
+              "--leaf-size": `${leaf.size}rem`,
+            } as CSSProperties
+          }
         />
-      </section>
-
-      <footer className="chat-footer">
-        <div className="prompt-row" aria-label="Suggested prompts">
-          {promptChips.map((prompt) => (
-            <button
-              className="chip"
-              disabled={isSending}
-              key={prompt}
-              onClick={() => {
-                void sendMessage(prompt, prompt === "Review this game");
-              }}
-              type="button"
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-
-        <form className="composer" onSubmit={handleSubmit}>
-          <label htmlFor="kochi-input">What can Kochi assist you with today?</label>
-          <div className="input-row">
-            <textarea
-              id="kochi-input"
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              placeholder="Ask a follow-up about the current review..."
-              rows={2}
-              value={draft}
-            />
-            <button aria-label="Send message" disabled={!canSend} type="submit">
-              Send
-            </button>
-          </div>
-        </form>
-      </footer>
-    </main>
+      ))}
+    </div>
   );
 }

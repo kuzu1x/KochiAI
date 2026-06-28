@@ -9,16 +9,18 @@ Run from the engine/ directory:
 Routes (contract: ARCHITECTURE.md §9.1):
     GET  /health          -> liveness
     GET  /matches         -> list cached digests (pick a game to re-coach)
+    GET  /conversations/{id} -> retrieve a persisted conversation for DevMode review
     POST /coach           -> initial diagnosis for one game
     POST /coach/ask       -> follow-up Q&A with conversation history (multi-turn)
     POST /coach/analyze   -> pull a real ranked game by Riot ID, then coach
 """
+import datetime as dt
 import logging
 from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -108,6 +110,21 @@ class CoachResponse(BaseModel):
     match_id: str | None
     conversation_id: int | None = None   # thread this back to continue the conversation
     model: str | None = None             # which provider:model produced this (dev visibility)
+
+
+class ConversationTurnResponse(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: dt.datetime
+
+
+class ConversationResponse(BaseModel):
+    id: int
+    puuid: str
+    match_id: str | None
+    created_at: dt.datetime
+    messages: list[ConversationTurnResponse]
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -229,6 +246,42 @@ def health() -> dict[str, str]:
 def matches() -> dict[str, list[dict]]:
     """List cached digests so a tester can re-coach any pulled game by match_id."""
     return {"matches": list_cached_matches()}
+
+
+@app.get("/conversations/{conversation_id}", response_model=ConversationResponse)
+def get_conversation(
+    conversation_id: int = PathParam(..., ge=1),
+) -> ConversationResponse:
+    """Return one persisted conversation by id for DevMode review."""
+    try:
+        with SessionLocal() as s:
+            convo = repo.get_conversation(s, conversation_id)
+            if convo is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Conversation {conversation_id} was not found.",
+                )
+
+            return ConversationResponse(
+                id=convo.id,
+                puuid=convo.puuid,
+                match_id=convo.match_id,
+                created_at=convo.created_at,
+                messages=[
+                    ConversationTurnResponse(
+                        id=message.id,
+                        role=message.role,
+                        content=message.content,
+                        created_at=message.created_at,
+                    )
+                    for message in convo.messages
+                ],
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("conversation %s load failed: %s", conversation_id, exc)
+        raise HTTPException(status_code=503, detail="Conversation store unavailable.") from exc
 
 
 @app.post("/coach", response_model=CoachResponse)

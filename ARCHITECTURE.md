@@ -180,8 +180,10 @@ section. **Old cached digests stay readable — the version field tells the engi
 shape to expect.** Version history:
 - **1.0 → 1.1:** lane-aware `zone` vocabulary + a per-death `in_enemy_territory` flag.
 - **1.1 → 1.2:** added `team_context` (all 10 players + lane outcomes + jungler impact). Always
-  extracted (zero extra Riot calls — it's in the match + timeline we already pull), surfaced to
-  the coach only at **tier 2** (`coach._format_digest` gates it; the token cost is the paywall axis).
+  extracted (zero extra Riot calls — it's in the match + timeline we already pull); the lightweight
+  team summary shows at tier 1, the lane/jungler/enemy depth at **tier 2** (`coach._format_digest`
+  gates it) — a review-richness lever, not the commercial paywall (see §8). The curated demo digest
+  carries a synthetic `team_context` so the demo can exercise tier-2 depth.
 
 1.0/1.1 digests on disk, and the curated demo digest, remain valid older shapes (the coach skips
 `team_context` when it's absent).
@@ -447,21 +449,33 @@ Postgres with JSON + `pgvector` does all three jobs until volume forces a split.
 
 ---
 
-## 8. Tiers (designed for, gated until M3)
+## 8. Tiers — the paywall (designed for, gated until M3)
 
-A **free tier is mandatory** under Riot policy. Tiers differ by depth and volume, not by
-unlocking the product.
+A **free tier is mandatory** under Riot policy. **The paywall axis pivoted (2026-06-29):**
+we no longer charge for *depth of a single game's review*. We **give the deep review away** —
+the per-game depth is the "wow" that proves Kochi beats a generic chatbot — and we charge for
+the **longitudinal commitment layer** (goals, dashboards, climb tracking). Depth sells the
+product; the habit-tracking layer is what people pay to keep.
 
-| | Free (required) | Mid | Pro |
-|---|---|---|---|
-| Matches analyzed | 1–3 / period | more | full recent history |
-| Questions / match | small N | higher | high / soft |
-| Digest depth | core events | + benchmarks | + matchup/champ-pool + teammate/relationship context |
-| Memory & goals | basic | persistent + weekly review | long-term dev plan |
-| Model routing | base | base | priority/stronger |
+| | **Free** (required) | **Paid** (M3) |
+|---|---|---|
+| Per-game review | **the full deep review** — every digest signal: death/kill zones, post-kill timing, repeat-killer, lane diff, pre-computed patterns, *and* teammate/relationship context | same, plus richer multi-leak passes |
+| Voice / model | **Haiku** — full coaching persona, asks before it prescribes, ends each chat with one piece of advice | **Sonnet** when the moment earns it (priority routing) |
+| Memory | light — remembers what you're working on across chats | long-term dev plan + cross-game habit tracking |
+| Goals & dashboards | — (nudged to upgrade) | **the paid surface**: goal tracker, climb / W-R dashboards, trend views |
+| Matches analyzed | 1–3 / period | full recent history |
+| Questions / match | small N | high / soft |
 
-Quota enforcement lives in the backend from v1 even though everyone's on free —
-swapping in paid limits at M3 is then a config change, not a refactor.
+The free review is deliberately generous: the per-game depth *is* the demo. Quota enforcement
+(§7) lives in the backend from v1 even though everyone's on free, so swapping in paid limits at
+M3 is a config change, not a refactor. The engine `tier` param (1/2) stays a **review-richness**
+lever (the `coach._format_digest` gate) — but it is **no longer the commercial boundary**;
+goals/dashboards + model routing are.
+
+**Free-tier quality depends on the KB, not the tier.** The per-game digest tells the coach *what
+happened*; the KB (`KNOWLEDGE_BASE.md`) is what lets it say *why it matters at this rank and what
+good looks like*. Wiring KB retrieval into the coach is the single biggest free-tier quality
+investment — it is not yet built (the coach reasons over the digest only today).
 
 **Billing (M3):** Stripe subscriptions. Reuse the **US-LLC → Stripe** path already
 mapped for the pet-gadget store. No crypto, ever (Riot policy).
@@ -588,11 +602,12 @@ the local fallback; else `COACH_PROVIDER` (`claude`|`gemini`) if its key is set;
 
 **Coaching depth & addressing** (`coaching_service.resolve_tier` / `resolve_is_owner`,
 woven into the system prompt by `coach._context_block`):
-- **Tier** — `1` (free): the coach works the single highest-leverage leak from the player's
-  own data. `2` (paid): deeper — sub-leaks and teammate/relationship context *when the digest
-  carries it*. Set per request (`tier`) or via `COACH_TIER`. (The tier-2 *teammate digest
-  fields* are a planned next step; today tier-2 deepens the prompt's instruction, and the coach
-  is forbidden from inventing data it wasn't handed — `KNOWLEDGE_BASE.md §4`.)
+- **Tier** — a **review-richness** lever, not the commercial paywall (§8). `1` (free): the coach
+  works the single highest-leverage leak from the player's own data, plus the lightweight team
+  summary. `2`: surfaces the deeper `team_context` the digest now carries (schema 1.2 — lane
+  outcomes, jungler impact, enemy team). Set per request (`tier`) or via `COACH_TIER`. The coach is
+  forbidden from inventing data it wasn't handed — `KNOWLEDGE_BASE.md §4` — so on an older digest
+  with no `team_context`, tier 2 simply matches tier 1.
 - **Owner vs. scouted** — `OWNER_PUUID` marks the owner's account. The owner's games are
   coached in the second person ("you") and feed the owner's profile; any other looked-up
   account is **scouted** — coached in the third person and kept out of the owner's history.

@@ -5,6 +5,10 @@
 > by KB quality, so this is curated, not scraped. **v0.1 scope: Iron–Gold fundamentals only**
 > (a bounded, mostly patch-stable corpus — see VOICE.md scope note).
 
+> **Authoring (operational):** this doc is the *strategy*. To actually write and upload cards,
+> follow **[`kb/README.md`](kb/README.md)** — folder layout, the card format + template, the
+> NotebookLM → QC → commit workflow, and the starter card list.
+
 ---
 
 ## 1. Two things people conflate (don't)

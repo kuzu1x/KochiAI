@@ -4,7 +4,7 @@ This keeps the first web prototype useful without committing real Riot fixture d
 """
 
 DEMO_DIGEST = {
-    "digest_schema_version": "1.0",
+    "digest_schema_version": "1.2",
     "match_id": "DEMO_kochi_yone_mid",
     "puuid": "demo-player",
     "extracted_at": "2026-06-23T00:00:00Z",
@@ -144,5 +144,49 @@ DEMO_DIGEST = {
         },
         "max_kill_streak_before_death": 4,
         "deaths_in_enemy_territory_pct": 55,
+    },
+    # team_context: schema 1.2 - the "relationship" layer surfaced at tier 2. Synthetic but
+    # internally coherent with this game: a fed Yone (you) who won mid hard but kept dying in
+    # enemy territory while the rest of the map (top/jungle/bot) lost. Lets the demo actually
+    # demonstrate the paid-depth review instead of looking identical to tier 1.
+    "team_context": {
+        "summary": {
+            "team_carry": "Yone (you)",
+            "team_weak_link": "Thresh",
+            "player_standing": "team carry - most kills on the team, and still on the losing side",
+            "player_kill_share_pct": 52,
+            "player_damage_share_pct": 34,
+            "player_gold_share_pct": 27,
+        },
+        "allies": [
+            {"champion": "Aatrox",  "role": "TOP",     "kills": 3,  "deaths": 7,  "assists": 4,  "kda": 1.0,  "is_player": False},
+            {"champion": "Lee Sin", "role": "JUNGLE",  "kills": 4,  "deaths": 8,  "assists": 9,  "kda": 1.63, "is_player": False},
+            {"champion": "Yone",    "role": "MIDDLE",  "kills": 15, "deaths": 11, "assists": 3,  "kda": 1.64, "is_player": True},
+            {"champion": "Jinx",    "role": "BOTTOM",  "kills": 6,  "deaths": 9,  "assists": 5,  "kda": 1.22, "is_player": False},
+            {"champion": "Thresh",  "role": "UTILITY", "kills": 1,  "deaths": 10, "assists": 11, "kda": 1.20, "is_player": False},
+        ],
+        "lane_outcomes": {
+            "TOP":     {"ally": "Aatrox",  "enemy": "Garen",    "winning": False, "gold_diff": -2480, "cs_diff": -31, "at_minute": 15},
+            "JUNGLE":  {"ally": "Lee Sin", "enemy": "Warwick",  "winning": False, "gold_diff": -3120, "cs_diff": -18, "at_minute": 15},
+            "MIDDLE":  {"ally": "Yone",    "enemy": "Lux",      "winning": True,  "gold_diff": 2308,  "cs_diff": 22,  "at_minute": 15},
+            "BOTTOM":  {"ally": "Jinx",    "enemy": "Caitlyn",  "winning": False, "gold_diff": -1960, "cs_diff": -14, "at_minute": 15},
+            "UTILITY": {"ally": "Thresh",  "enemy": "Nautilus", "winning": False, "gold_diff": -1450, "cs_diff": 0,   "at_minute": 15},
+        },
+        "jungler": {
+            "champion": "Lee Sin",
+            "kills": 4,
+            "deaths": 8,
+            "assists": 9,
+            "early_proximity_frames": 3,
+            "early_frames_sampled": 14,
+            "shared_takedowns_with_player": 2,
+        },
+        "enemies": [
+            {"champion": "Garen",    "role": "TOP",     "kills": 8,  "deaths": 3, "assists": 4,  "kda": 4.00},
+            {"champion": "Warwick",  "role": "JUNGLE",  "kills": 9,  "deaths": 4, "assists": 13, "kda": 5.50},
+            {"champion": "Lux",      "role": "MIDDLE",  "kills": 5,  "deaths": 8, "assists": 10, "kda": 1.88},
+            {"champion": "Caitlyn",  "role": "BOTTOM",  "kills": 11, "deaths": 4, "assists": 7,  "kda": 4.50},
+            {"champion": "Nautilus", "role": "UTILITY", "kills": 2,  "deaths": 5, "assists": 19, "kda": 4.20},
+        ],
     },
 }

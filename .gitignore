@@ -12,3 +12,6 @@ tsconfig.tsbuildinfo
 # (exported coaching threads hold real player data; "other resources/" is scratch)
 conversations_*.md
 other resources/
+
+# Derived KB vector index — rebuildable from kb/ via `python -m kb.ingest`
+kb_index.json

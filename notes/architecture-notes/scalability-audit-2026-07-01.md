@@ -1,6 +1,6 @@
 ---
 title: Scalability & Systems Audit — 8 issues, prioritized
-status: in-progress   # issues 1–2 being fixed 2026-07-01; rest are backlog
+status: in-progress   # issues 1–2 FIXED 2026-07-01; issues 3–8 are backlog
 date: 2026-07-01
 owner: Juan
 related: [[multi-agent-coordination-sync]], [[conversation-id-durable-memory]]
@@ -17,7 +17,7 @@ Each issue below: what it is → why it handicaps scale → the fix. Ordered by 
 
 ---
 
-## 1. The moat is not in version control 🔴 (fixing today)
+## 1. The moat is not in version control 🔴 ✅ FIXED 2026-07-01
 
 **What:** `kb/roles/`, `kb/universal/`, `notes/`, and the stray `Kochi Notes/` vault are
 all **untracked** in git. That's the knowledge base — the thing KNOWLEDGE_BASE.md calls
@@ -36,7 +36,10 @@ commit the pending diff in logical chunks. Minutes of work.
 
 ---
 
-## 2. Tickets have three competing sources of truth 🔴 (fixing today)
+## 2. Tickets have three competing sources of truth 🔴 ✅ FIXED 2026-07-01
+> Resolution: single home = `notes/tickets/` (markdown + frontmatter, in the Obsidian
+> vault, in git). `tickets/` and `TASKS.md` tombstoned; AGENTS.md §3/§4/§6 and CLAUDE.md
+> updated. Notion demoted to optional hand-maintained roadmap — never agent-read/written.
 
 **What:** AGENTS.md §3 rule is "each thing has exactly ONE home." Tickets have three:
 - **Notion** — declared the live PM layer (AGENTS.md §3, Qwen's workflow §4).
@@ -130,26 +133,27 @@ list, source selector, dev panel + a chat-state hook.
 
 ---
 
-## 8. The repo lives inside OneDrive 🟡
+## 8. Backup depends on pushing — the path is a OneDrive ghost 🟡 (revised 2026-07-01)
 
-**What:** `OneDrive\Desktop\KochiAI` means OneDrive syncs `node_modules/`, `.venv/`,
-`.next/`, the SQLite `kochi.db`, and git's object store.
+**What (corrected):** OneDrive is deleted from this PC — the `OneDrive\Desktop` path is
+just a leftover name, files are local-only. So the sync-churn risk is gone, but so is
+the accidental backup: **this machine is the only copy of anything not pushed.**
+Discovered during the fix: work happens on `feat/python-engine-m1` and origin was
+6 commits behind; `origin/main` had only the initial commit.
 
-**Why it matters:** thousands of files of sync churn, file-lock collisions with dev
-servers, real corruption risk for the DB. Perverse dependency: OneDrive was also the
-only backup of the untracked KB (issue 1).
-
-**Fix:** move to `C:\dev\KochiAI` once issue 1 is done (git + GitHub become the backup).
-Cleanup sweep at the same time: `Kochi Notes/` (stray second Obsidian vault at root),
-`feedback_example_mmr-decay-question.md` (root-level duplicate of
-[[2026-07-01-mmr-decay-question]]).
+**Fix:** push after every session (an agent habit + eventually a reminder/hook). Merge
+the feature branch to `main` when M1 closes so GitHub's default view reflects reality.
+Optional cleanup later: rename the path out of `OneDrive\Desktop` to something like
+`C:\dev\KochiAI` for hygiene (breaks the Obsidian vault path + venv — do it deliberately).
+Done in the same sweep: removed the root-level `feedback_example` duplicate; gitignored
+`Kochi Notes/` (personal scratch vault) and `.obsidian/` editor state.
 
 ---
 
 ## The order of work
 
-1. ✅→ Commit KB + notes; commit the pending diff. *(this session)*
-2. ✅→ Collapse tickets to one home; fix CLAUDE.md/AGENTS.md pointers. *(this session)*
+1. ✅ Commit KB + notes; commit the pending diff. *(done 2026-07-01)*
+2. ✅ Collapse tickets to one home (`notes/tickets/`); fix pointers. *(done 2026-07-01)*
 3. Add CI (half a day incl. headless test run).
 4. Move the repo out of OneDrive (~1h, re-clone + re-venv).
 5. Ticket: split page.tsx. Ticket: unify the digest cache.

@@ -1,3 +1,15 @@
+---
+id: WEB-002
+title: Wire the tier (free/paid) switch + adapt to the new conversational coach
+owner: codex
+status: in_review    # all acceptance boxes checked; tier-2 reply depth still needs live QA; awaiting confirm-gate
+priority: p1
+created: 2026-06-30
+updated: 2026-07-01
+depends_on: ["WEB-001"]
+related: []
+---
+
 # WEB-002 — Wire the tier (free/paid) switch + adapt to the new conversational coach
 
 > **Owner:** Codex (web layer). **Contract owner:** Claude Code (engine).

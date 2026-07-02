@@ -4,6 +4,7 @@ Your daily hub for product observations, player interactions, and design insight
 
 ## Quick links
 
+- [[tickets/]] — The live PM layer: one file per ticket, frontmatter = status/owner/priority
 - [[feedback/]] — Player feedback & testing observations
 - [[learnings/]] — What you've discovered about coaching & design
 - [[interactions/]] — Memorable conversations & edge cases

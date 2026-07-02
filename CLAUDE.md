@@ -5,7 +5,8 @@ An honest AI **League of Legends coach** for **Iron–Gold** players. Chat-based
 at their rank does wrong. Chat window, not a stats dashboard.
 
 ## Before any work, read these (the contract):
-- **`TASKS.md`** — current state + the build order. Read first, update last.
+- **`notes/tickets/`** — the live PM layer: one markdown file per ticket (frontmatter =
+  `id`/`owner`/`status`/`priority`). Work from a ticket, not chat scrollback. (`TASKS.md` is retired.)
 - **`ARCHITECTURE.md`** — what we're building, the components, the data model. The contract.
 - **`AGENTS.md`** — how we work, division of labor, the hard constraints, the no-drift rule.
 - **`VOICE.md`** — the coach's persona + the Leak Profile diagnostic engine. The product's soul.

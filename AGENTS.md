@@ -47,15 +47,17 @@ Each thing has exactly ONE home — never duplicate state across them:
 - `AGENTS.md` (this file) = the **rules**.
 - `STYLE_GUIDE.md` = the **visual identity** for web UI work. Read it before changing
   `app/`, `components/`, or user-facing layout/copy.
-- **Notion (workspace "Kochi")** = the **live PM layer** — tickets, status, roadmap/timeline,
-  owners, priorities, the Decisions log, and Juan's confirm-gate. This is "what's happening now."
+- **`notes/tickets/`** = the **live PM layer** — one markdown file per ticket, with YAML
+  frontmatter (`id`, `owner`, `status`, `priority`). Managed in the Obsidian vault, versioned
+  in git. This is "what's happening now." Copy `notes/tickets/_ticket-template.md` to start one.
 - **Git history** = the changelog (every change is a commit).
-- `TASKS.md` is retired as a state tracker — Notion replaces it.
+- `TASKS.md` is retired as a state tracker — `notes/tickets/` replaces it. Notion, if used at
+  all, is a hand-maintained roadmap view — **never** a source of truth agents read or write.
 
-**The ticket is the unit of work and the durable spec.** An agent works from a Notion ticket,
-not from chat scrollback. Lifecycle: **Backlog → Ready → In Progress → In Review → Done.** Juan
-writes/prioritizes the spec (Backlog) and is the only one who moves a ticket to **Done** — the
-confirm-gate.
+**The ticket is the unit of work and the durable spec.** An agent works from a ticket file,
+not from chat scrollback. Lifecycle (the `status` frontmatter field): **backlog → ready →
+in_progress → in_review → done.** Juan writes/prioritizes the spec (backlog) and is the only
+one who sets `status: done` — the confirm-gate.
 
 **The contract rule:** if your change alters anything defined in `ARCHITECTURE.md`
 (a data model field, the digest schema, an endpoint shape, a tier boundary), you **must**
@@ -63,8 +65,8 @@ update `ARCHITECTURE.md` in the *same* change and call it out explicitly. No sil
 drift — other agents rely on that file being true.
 
 **Before starting a ticket:** read the relevant `ARCHITECTURE.md` section + the ticket's
-dependencies so you don't collide with another agent. **After finishing:** move the ticket to
-In Review and post the completion report (§6) on the ticket itself.
+dependencies so you don't collide with another agent. **After finishing:** set the ticket's
+`status: in_review` and append the completion report (§6) to the ticket file itself.
 
 ---
 
@@ -98,12 +100,12 @@ might, stop and flag it to Juan before proceeding.
 
 1. **Start in the repo root** (`KochiAI/`) and run `AGENTS.md` first (you're reading it).
 2. **Also read `ARCHITECTURE.md`** — know what you must not break.
-3. **Open Notion** and search the Tickets database for tickets where **Owner = Qwen** and
-   **Status = Ready**. Pick the highest-priority one (P0 > P1 > P2 > P3).
+3. **List `notes/tickets/`** and find tickets whose frontmatter says `owner: qwen` and
+   `status: ready`. Pick the highest-priority one (p0 > p1 > p2 > p3).
 4. Read the full ticket. It will tell you exactly what to change and how to verify.
-5. Move the ticket to **In Progress** before you start.
-6. When done: move to **In Review** and post your completion report directly on the ticket
-   (see §6 for the required format). Do **not** move it to Done — that's Juan's gate.
+5. Set `status: in_progress` (and bump `updated:`) before you start.
+6. When done: set `status: in_review` and append your completion report at the bottom of the
+   ticket file (see §6 for the required format). Do **not** set `done` — that's Juan's gate.
 
 ---
 
@@ -130,9 +132,9 @@ A ticket is **not** done until all of these hold (Juan runs this list at the con
 - [ ] Reads cleanly per §5 — no spaghetti; comments explain the *why*.
 - [ ] If it touched a contract, `ARCHITECTURE.md` was updated in the **same** change.
 - [ ] Small and single-purpose — one capability, not a giant batch.
-- [ ] A **completion report** is posted on the Notion ticket (below).
+- [ ] A **completion report** is appended to the ticket file (below).
 
-### The completion report — post it on the ticket when you move it to In Review
+### The completion report — append it to the ticket file when you move it to in_review
 
 This is the graphic layer Juan actually reads, and the breadcrumb for debugging if something
 breaks later. Write it in **plain language a non-technical founder can follow** — not a code

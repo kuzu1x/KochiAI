@@ -1,3 +1,15 @@
+---
+id: WEB-001
+title: Dev mode / Consumer mode + durable memory + Enter-to-send
+owner: codex
+status: in_review    # implemented (see chat UI restructure commits); awaiting Juan's confirm-gate
+priority: p1
+created: 2026-06-30
+updated: 2026-07-01
+depends_on: []
+related: []
+---
+
 # WEB-001 — Dev mode / Consumer mode + durable memory + Enter-to-send
 
 > **Owner:** Codex (web layer). **Contract owner:** Claude Code (engine).

@@ -7,8 +7,8 @@ if /i "%~1"=="--clean" set "CLEAN_CACHE=1"
 set "WEB_PID="
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr /R /C:":3000 .*LISTENING"') do set "WEB_PID=%%P"
 if defined WEB_PID (
-  echo Port 3000 is already in use by PID %WEB_PID%.
-  echo Close the existing Kochi Web window or stop that process, then run this again.
+  echo Port 3000 is already in use by PID %WEB_PID% - probably a leftover web server.
+  echo Closing its window does NOT reliably kill it. Run scripts\stop-kochi.cmd, then run this again.
   exit /b 1
 )
 

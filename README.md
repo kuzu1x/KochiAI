@@ -37,6 +37,19 @@ scripts\start-kochi-dev.cmd
 
 Open `http://127.0.0.1:3000`.
 
+When you are done, stop everything with:
+
+```bat
+scripts\stop-kochi.cmd
+```
+
+Closing a server window does **not** reliably kill it on Windows — both `next dev` and
+`uvicorn --reload` run the real server in a child process that survives as a windowless
+orphan, holding its port and growing in memory (this is what makes the PC slow over
+time). `stop-kochi.cmd` tree-kills whatever holds ports 3000/8000 and sweeps any
+node/python process running from this project, so avoid running it while a test run is
+in flight. `start-kochi-full.cmd --restart` does a stop-then-start in one go.
+
 The browser calls Next.js `/api/chat`; Next.js proxies to the Python engine at
 `KOCHI_ENGINE_URL` (default `http://127.0.0.1:8000`). Riot and LLM keys stay in the
 engine only.

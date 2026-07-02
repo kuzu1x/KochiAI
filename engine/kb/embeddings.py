@@ -57,12 +57,22 @@ class HashingEmbedder(Embedder):
 
 
 class GeminiEmbedder(Embedder):
-    """Real embeddings via google-genai. The SDK is lazy-imported so this module loads without it."""
+    """Real embeddings via google-genai. The SDK is lazy-imported so this module loads without it.
 
-    name = "gemini-text-embedding-004"
+    ``text-embedding-004`` was retired (404s on the current API version); replaced with
+    ``gemini-embedding-001`` (confirmed live via ``client.models.list()`` against the
+    installed SDK - not guessed). Its default output dimensionality isn't pinned in the
+    SDK's model metadata and wasn't confirmed by an actual call (billing blocked - see
+    ENG-002 completion report), so rather than trust an unverified default we pin
+    ``output_dimensionality`` explicitly to 768 - the dim the store already assumes and
+    the retired model produced. Supported per Google's Matryoshka truncation docs for
+    this model family; re-verify the first time this actually runs against a funded key.
+    """
+
+    name = "gemini-embedding-001"
     dim = 768
 
-    def __init__(self, model: str = "text-embedding-004"):
+    def __init__(self, model: str = "gemini-embedding-001"):
         self.model = model
         self._client = None
 
@@ -73,10 +83,13 @@ class GeminiEmbedder(Embedder):
         return self._client
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        from google.genai import types  # lazy import, mirrors the client import above
+
         client = self._ensure_client()
+        config = types.EmbedContentConfig(output_dimensionality=self.dim)
         out: list[list[float]] = []
         for text in texts:
-            resp = client.models.embed_content(model=self.model, contents=text)
+            resp = client.models.embed_content(model=self.model, contents=text, config=config)
             out.append(_normalize(list(resp.embeddings[0].values)))
         return out
 

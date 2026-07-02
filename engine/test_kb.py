@@ -7,6 +7,7 @@ import pytest
 from kb import ingest as kb_ingest
 from kb import retrieval as kb_retrieval
 from kb.cards import load_card, load_cards
+from kb.embeddings import HashingEmbedder
 
 CARD_MENTAL = """---
 id: mental-overstay
@@ -84,3 +85,20 @@ def test_retrieve_missing_index_returns_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_INDEX_PATH", str(tmp_path / "does-not-exist.json"))
     kb_retrieval.reset_cache()
     assert kb_retrieval.retrieve("anything at all") == []
+
+
+def test_retrieve_embedder_mismatch_hard_skips(kb_env, monkeypatch, caplog):
+    """An index built with one embedder queried under another must return no hits, not
+    zip-truncated garbage similarity (e.g. hashing-256 vectors vs a gemini-768 query)."""
+    store = kb_ingest.build_index()
+    assert store.embedder_name == "hashing-v1"
+
+    mismatched = HashingEmbedder()
+    mismatched.name = "some-other-embedder"
+    monkeypatch.setattr("kb.retrieval.select_embedder", lambda: mismatched)
+    kb_retrieval.reset_cache()
+
+    with caplog.at_level("WARNING"):
+        hits = kb_retrieval.retrieve("greedy overstaying after a kill, chasing deep with no vision")
+    assert hits == []
+    assert "some-other-embedder" in caplog.text

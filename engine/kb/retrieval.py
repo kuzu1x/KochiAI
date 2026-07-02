@@ -19,27 +19,30 @@ logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
-def _load() -> tuple[VectorStore | None, Embedder]:
+def _load() -> tuple[VectorStore | None, Embedder, bool]:
     embedder = select_embedder()
     try:
         store = VectorStore.load()
     except FileNotFoundError:
-        return None, embedder
-    if store.embedder_name and store.embedder_name != embedder.name:
+        return None, embedder, False
+    mismatch = bool(store.embedder_name) and store.embedder_name != embedder.name
+    if mismatch:
         logger.warning(
             "KB index was built with %r but %r is active - re-run `python -m kb.ingest`.",
             store.embedder_name, embedder.name,
         )
-    return store, embedder
+    return store, embedder, mismatch
 
 
 def retrieve(
     query: str, *, dimension: str | None = None, role: str | None = None,
     rank_band: str | None = None, k: int = 4,
 ) -> list[dict]:
-    """Top-k KB cards for a query, narrowed by the diagnosed leak's tags. Empty index -> []."""
-    store, embedder = _load()
-    if store is None or not store.records:
+    """Top-k KB cards for a query, narrowed by the diagnosed leak's tags. Empty index,
+    missing index, or an index/query embedder mismatch -> [] (mismatched vectors - e.g.
+    hashing-256 vs gemini-768 - would otherwise zip-truncate into meaningless similarity)."""
+    store, embedder, mismatch = _load()
+    if store is None or not store.records or mismatch:
         return []
     [query_vec] = embedder.embed([query])
     hits = store.search(

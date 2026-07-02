@@ -1,8 +1,8 @@
 ---
 id: WEB-005
 title: Chat sessions — list previous chats, reopen, continue (local-first)
-owner: unassigned
-status: backlog
+owner: codex
+status: ready
 priority: p1
 created: 2026-07-02
 updated: 2026-07-02

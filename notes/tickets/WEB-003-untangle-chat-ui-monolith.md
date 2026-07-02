@@ -2,10 +2,10 @@
 id: WEB-003
 title: Untangle the chat UI monolith — split page.tsx into components/hooks/lib
 owner: qwen
-status: in_progress
+status: in_review
 priority: p1
 created: 2026-07-01
-updated: 2026-07-01
+updated: 2026-07-02
 depends_on: []
 related: ["[[scalability-audit-2026-07-01]]"]
 ---

@@ -5,7 +5,7 @@ owner: qwen
 status: ready
 priority: p1
 created: 2026-07-01
-updated: 2026-07-01
+updated: 2026-07-02
 depends_on: []
 related: ["[[scalability-audit-2026-07-01]]"]
 ---
@@ -46,15 +46,24 @@ Create `.github/workflows/ci.yml` with two independent jobs:
 `on: push` (all branches) + `pull_request` targeting `main`. Agents currently push to
 `feat/*`, so all-branches is what actually protects the baseline.
 
-## Known risks to check (from the audit — don't fix beyond the minimum)
+## Known risks — PRE-FLIGHTED by Claude Code 2026-07-02, all clear
 
-- `engine/requirements.txt` may not pin pytest / everything the suite imports
-  (local venv has more than the file lists). Minimum fix: add missing test deps.
-- Tests that touch `engine/fixtures/*.json` — fixtures are gitignored (real player
-  data), so CI has an EMPTY fixtures dir. Any test depending on a real fixture must
-  be skipped-if-missing or use the demo digest. Report which ones, minimal edits.
-- SQLite writes (`kochi.db`) — fine on CI runners, but confirm tests don't assume a
-  pre-existing DB.
+- ~~pytest missing from requirements.txt~~ — **already there**: `pytest>=8.0.0` +
+  `httpx>=0.27.0` under the dev/test section. No requirements change needed.
+- ~~tests depending on gitignored fixtures~~ — **none**: no `test_*.py` reads
+  `engine/fixtures/`. Only runtime code (`api.py`, `coaching_service.py`, scripts/)
+  touches it. Empty fixtures dir on CI is fine.
+- ~~env vars / pre-existing DB~~ — **handled by `engine/conftest.py`**: it sets
+  `COACH_DISABLE_LLM=1`, `COACH_QUOTA_DISABLED=1`, and `DATABASE_URL` → a throwaway
+  temp SQLite file *before any test import*. The workflow does NOT need to set these
+  env vars (setting them anyway is harmless belt-and-braces; keep the "no secrets"
+  rule either way).
+- Verified baseline 2026-07-02: `pytest -q` in `engine/` (CWD required) = **25 passed
+  in 2.4s**, fully offline. Web gates verified 2026-07-01: `npx tsc --noEmit` clean,
+  `npm test` 16/16.
+
+So the ticket reduces to: write `.github/workflows/ci.yml` exactly per the plan above.
+No engine or requirements edits expected — if one seems needed, stop and flag it.
 
 ## Acceptance criteria
 

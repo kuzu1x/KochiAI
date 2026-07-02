@@ -19,4 +19,4 @@ if "%CLEAN_CACHE%"=="1" if exist ".next" (
 
 echo Starting Kochi dev server on http://127.0.0.1:3000
 echo Next.js dev mode includes Fast Refresh. Keep this window open while testing.
-"C:\Program Files\nodejs\npm.cmd" run dev -- --hostname 127.0.0.1 --port 3000
+npm run dev -- --hostname 127.0.0.1 --port 3000

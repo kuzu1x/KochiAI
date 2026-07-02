@@ -101,7 +101,6 @@ class AnalyzeRequest(BaseModel):
     conversation_id: int | None = None
     tier: int | None = None
     model: str | None = None
-    model: str | None = None
 
 
 class CoachResponse(BaseModel):

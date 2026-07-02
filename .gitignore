@@ -15,3 +15,9 @@ other resources/
 
 # Derived KB vector index — rebuildable from kb/ via `python -m kb.ingest`
 kb_index.json
+
+# Obsidian editor state (workspace layout churns constantly; not content)
+.obsidian/
+
+# Personal scratch vault at repo root — not project content
+Kochi Notes/

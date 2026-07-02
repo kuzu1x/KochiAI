@@ -67,11 +67,13 @@ No engine or requirements edits expected — if one seems needed, stop and flag 
 
 ## Acceptance criteria
 
-- [ ] `.github/workflows/ci.yml` exists; both jobs green on GitHub for this branch.
-- [ ] Engine job passes with no secrets configured.
-- [ ] A deliberately broken test (try locally, don't push it) fails the run — CI
-      actually gates.
-- [ ] README gets a one-line CI badge/mention (optional, nice-to-have).
+- [x] `.github/workflows/ci.yml` exists; both jobs green on GitHub for this branch —
+      run #1 on `d0ad815`: Success, web 33s / engine 19s (verified on Actions 2026-07-02).
+- [x] Engine job passes with no secrets configured.
+- [x] A deliberately broken test (try locally, don't push it) fails the run — CI
+      actually gates. (Done locally: broken assertion in `test_db.py` → `1 failed`,
+      exit 1, then reverted clean.)
+- [x] README gets a one-line CI badge/mention (optional, nice-to-have).
 
 ## Out of scope
 
@@ -127,3 +129,26 @@ No engine or requirements edits expected — if one seems needed, stop and flag 
   both `web` and `engine` jobs show green on the pushed commit, and that `engine` shows
   no secrets were configured/used. Locally, anyone can reproduce with `npx tsc --noEmit
   && npm test` from the repo root, and `pytest` from `engine/`.
+
+---
+
+## Review — Claude Code, 2026-07-02 (gate pass)
+
+**Verdict: approved, committed `d0ad815`, CI run #1 green.** (Executed by Sonnet 5 in a
+separate CLI session, not Qwen — lane note for the division-of-labor discussion.)
+
+- ✅ `ci.yml` matches the plan exactly: both jobs, all-branches push + PR-to-main
+  triggers, `working-directory: engine`, belt-and-braces env, no secrets anywhere.
+- ✅ Reviewer checks beyond the report: `package-lock.json` is tracked (required by
+  `npm ci` + `cache: npm`), `npm test` = `vitest run` (non-watch), `engine/.venv`
+  gitignored so runners never see it.
+- ✅ **Run #1 on GitHub: Success — web 33s, engine 19s, 41s total.** Watched live on
+  the Actions tab. Engine job green with zero secrets configured.
+- ✅ Process followed this time: status flips, completion report, tree left
+  uncommitted for the gate. The local broken-test gate check was a nice touch.
+- 📝 Non-blocking: GitHub warns the `@v4`/`@v5` actions internally target Node 20
+  (deprecated on runners, forced to 24). Cosmetic; fix whenever by bumping
+  `checkout`/`setup-node`/`setup-python` majors. Same note: consider `node-version: 22`
+  for the web job before Node 20 EOL (April 2026 already passed for active support).
+- **Remaining for Juan:** flip `status: done`; optionally enable branch protection /
+  required checks on `main` in repo settings (out of scope here, needs your account).

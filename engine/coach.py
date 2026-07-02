@@ -4,7 +4,12 @@ The coaching engine — system prompt, digest formatter, session runner.
 This is the product's soul, distilled from VOICE.md.
 The LLM is one component; the prompt and the grounding are the product.
 """
+import logging
+
+from kb.retrieval import retrieve as kb_retrieve
 from llm_provider import LLMProvider
+
+logger = logging.getLogger(__name__)
 
 
 # ── system prompt ─────────────────────────────────────────────────────────────
@@ -293,6 +298,93 @@ def _append_team_context(lines: list, tc: dict | None, tier: int) -> None:
         )
 
 
+# ── KB retrieval — the coach's playbook ────────────────────────────────────────
+# Riot digest roles → card `role` vocabulary (kb/README.md). Unmapped roles retrieve
+# with no role filter rather than raising.
+_KB_ROLE_MAP = {
+    "TOP": "top", "JUNGLE": "jungle", "MIDDLE": "mid", "BOTTOM": "adc", "UTILITY": "support",
+}
+
+_PLAYBOOK_HEADER = (
+    "--- COACH'S PLAYBOOK (retrieved coaching knowledge) ---\n"
+    "General knowledge about what GOOD looks like for patterns present in this game.\n"
+    "This is NOT data about this player. If a card conflicts with the digest, the\n"
+    'digest wins. Fold this into your own voice — never cite cards, ids, or "my\n'
+    'playbook" to the player.'
+)
+
+
+def _kb_role(role: str) -> str | None:
+    return _KB_ROLE_MAP.get(role)
+
+
+def _kb_query(digest: dict, message: str | None) -> str:
+    """Compose the retrieval query from the same signals card authors write
+    'Retrieve on:' lines against (kb/README.md), so lexical overlap works even on
+    the HashingEmbedder."""
+    p = digest["player"]
+    pat = digest["patterns"]
+    ld = digest.get("lane_diff")
+
+    parts = [p["champion"], p["role"], "win" if p["win"] else "loss"]
+
+    if ld:
+        for minute in ("10", "15"):
+            diff = ld["diffs"].get(minute)
+            if not diff:
+                continue
+            state = "ahead" if diff["cs_diff"] >= 0 and diff["gold_diff"] >= 0 else "behind"
+            parts.append(
+                f"cs_diff {diff['cs_diff']} gold_diff {diff['gold_diff']} at {minute} while {state}"
+            )
+
+    rk = pat.get("repeat_killer")
+    if rk:
+        parts.append(f"repeat killer {rk['champion']} x{rk['count']}")
+
+    pkd = pat.get("post_kill_deaths") or {}
+    if pkd.get("count"):
+        parts.append(f"post-kill deaths {pkd['count']}")
+
+    by_zone = pat.get("deaths_by_zone") or {}
+    if by_zone:
+        top_zone = max(by_zone.items(), key=lambda kv: kv[1])[0]
+        parts.append(f"top death zone {top_zone}")
+
+    if pat.get("deaths_in_enemy_territory_pct") is not None:
+        parts.append(f"deaths in enemy territory {pat['deaths_in_enemy_territory_pct']}%")
+
+    if pat.get("max_kill_streak_before_death") is not None:
+        parts.append(f"max streak lost {pat['max_kill_streak_before_death']}")
+
+    if message:
+        parts.append(message.strip())
+
+    return "  ".join(str(part) for part in parts if part)
+
+
+def _playbook_block(digest: dict, message: str | None) -> str:
+    """Retrieve KB cards relevant to this game and render the PLAYBOOK block.
+
+    Empty on zero hits — this is the safety property: with no matching (or no
+    ingested) KB, the prompt stays byte-identical to the pre-retrieval coach.
+    """
+    query = _kb_query(digest, message)
+    try:
+        cards = kb_retrieve(query, role=_kb_role(digest["player"]["role"]), rank_band="iron-gold", k=3)
+    except Exception:
+        # The KB must never break coaching: a failing embedder (network, quota, key)
+        # degrades to the no-playbook prompt, same as an empty index.
+        logger.warning("KB retrieval failed - coaching without the playbook.", exc_info=True)
+        return ""
+    if not cards:
+        return ""
+    # Record.text is "{title}\n\n{body}" (kb/cards.py) — "## " + text renders exactly
+    # the "## {title}" + body markdown shape the playbook wants.
+    cards_md = "\n\n".join(f"## {c['text']}" for c in cards)
+    return f"{_PLAYBOOK_HEADER}\n\n{cards_md}"
+
+
 # ── public API ────────────────────────────────────────────────────────────────
 
 def run_session(
@@ -311,6 +403,10 @@ def run_session(
     prompt = _format_digest(digest, tier)
     if user_question:
         prompt = f"{prompt}\n\nPLAYER QUESTION:\n{user_question.strip()}\n\nAnswer the player's question through the diagnostic loop."
+
+    playbook = _playbook_block(digest, user_question)
+    if playbook:
+        system = f"{system}\n\n{playbook}"
 
     return llm.complete(
         system=system,
@@ -350,6 +446,10 @@ def run_conversation(
         "only over this evidence. Do not invent stats it does not contain.\n\n"
         f"{_format_digest(digest, tier)}"
     )
+
+    playbook = _playbook_block(digest, message)
+    if playbook:
+        grounded_system = f"{grounded_system}\n\n{playbook}"
 
     turns = list(history)
     turns.append({"role": "user", "content": (message or DEFAULT_DIAGNOSTIC_REQUEST).strip()})

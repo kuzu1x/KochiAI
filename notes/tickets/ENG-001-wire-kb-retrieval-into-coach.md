@@ -2,7 +2,7 @@
 id: ENG-001
 title: Wire KB retrieval into the coach — RAG goes live
 owner: claude
-status: ready
+status: in_review
 priority: p1
 created: 2026-07-02
 updated: 2026-07-02
@@ -79,22 +79,30 @@ cold starts safe.
 
 ## Acceptance criteria
 
-- [ ] With an ingested index (hashing, tmp dir — same fixture pattern as `test_kb.py`),
+- [x] With an ingested index (hashing, tmp dir — same fixture pattern as `test_kb.py`),
       the system prompt handed to the provider contains the PLAYBOOK block with the
       expected card for a digest whose patterns match it. (Capture via a fake
-      `LLMProvider` that records `system`; no network.)
-- [ ] With no index: system prompt is byte-identical to pre-ticket output. Regression
-      test proves the no-KB path is unchanged.
-- [ ] Role mapping test: MIDDLE digest retrieves `role: mid` and `role: any` cards, not
-      `role: adc`.
-- [ ] `pytest` green in `engine/` (25 existing + new), `COACH_DISABLE_LLM=1`, offline.
-      CI stays green.
-- [ ] Manual smoke: ingest the real `kb/` (hashing is fine), run
-      `scripts/run_coaching_session.py` on the demo digest, confirm the coach's plan
-      reflects card content without naming it (grounding discipline, VOICE.md).
-- [ ] KNOWLEDGE_BASE.md gets a one-line status note: retrieval wired (date). No API
+      `LLMProvider` that records `system`; no network.) — `test_coach.py::
+      test_playbook_block_injected_when_kb_has_matching_card`.
+- [x] With no index: system prompt is byte-identical to pre-ticket output. Regression
+      test proves the no-KB path is unchanged. — `test_coach.py::
+      test_no_index_system_prompt_is_byte_identical_to_pre_retrieval`.
+- [x] Role mapping test: MIDDLE digest retrieves `role: mid` and `role: any` cards, not
+      `role: adc`. — `test_coach.py::test_role_mapping_retrieves_mid_and_any_not_adc`
+      (+ `test_kb_role_mapping_table` for the full TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY map).
+- [x] `pytest` green in `engine/` (25 existing + 4 new = 29). `COACH_DISABLE_LLM=1`,
+      offline. CI stays green (unaffected — no web files touched).
+- [x] Manual smoke: ingested the real `kb/` (9 cards, hashing embedder), ran the coach
+      (via a scratch script equivalent to `run_coaching_session.py`, using the real
+      Claude key already in `engine/.env`) on the demo digest. 3 cards retrieved
+      (minimap-glance, overstaying-after-kills, mid-wave-freeze — all `role: mid`/`any`,
+      none `role: adc`/etc.), all lexically matched to the digest's repeat-killer /
+      post-kill-death / enemy-territory patterns. The reply talked about resetting after
+      kills and reading the map without naming a card, "playbook," or citing an id —
+      grounding discipline held.
+- [x] KNOWLEDGE_BASE.md gets a one-line status note: retrieval wired (date). No API
       shape / digest schema changes → no ARCHITECTURE.md change expected; if one becomes
-      necessary, same-commit rule applies (AGENTS.md §2).
+      necessary, same-commit rule applies (AGENTS.md §2). — confirmed no contract touched.
 
 ## Out of scope (flag, don't build)
 
@@ -112,9 +120,88 @@ cold starts safe.
 
 ## Completion report (append when moving to in_review — AGENTS.md §6)
 
-- **What I did** —
-- **How** —
-- **What I touched** —
-- **Tests** —
-- **Risks / watch-outs** —
-- **Verify** —
+- **What I did** — Wired the existing (already-built, already-tested) KB retrieval
+  subsystem into the coach. Every coaching turn now retrieves up to 3 relevant KB cards
+  from the digest's own signals and folds them into the system prompt as a "playbook"
+  the model reasons over but never cites. Before this, `kb/retrieval.py` existed, was
+  tested, and was called by nobody — the cards Juan writes had zero effect on real
+  coaching. That loop is now closed.
+- **How** — Added three private helpers to `coach.py`: `_kb_role()` maps the Riot digest
+  role vocabulary (TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY) to the KB's (top/jungle/mid/adc/
+  support), falling back to no role filter on anything unexpected. `_kb_query()` builds
+  the retrieval query from the same signals card authors write "Retrieve on:" lines
+  against: champion, role, win/loss, lane cs/gold diffs at 10/15 (tagged "ahead"/
+  "behind" so it matches card language), the repeat-killer pattern, post-kill death
+  count, the worst death zone, enemy-territory death %, max streak lost, and the
+  player's own message verbatim. `_playbook_block()` calls `kb.retrieval.retrieve(...,
+  rank_band="iron-gold", k=3)` and renders a "COACH'S PLAYBOOK" header + each card as
+  `## {title}` + body — or `""` on zero hits. Both `run_session` and `run_conversation`
+  append this block to the system prompt they hand the LLM (never to the user message),
+  right after the existing grounding content, only when it's non-empty — so a missing or
+  empty index leaves the prompt byte-identical to before this ticket. No dimension
+  filter (v1 bet, per spec — semantic match + role filter only; a pre-classifier would
+  cost a second model call).
+- **What I touched** — `engine/coach.py` (the wiring); new `engine/test_coach.py` (4
+  tests); one-line status notes in `KNOWLEDGE_BASE.md` §4 and an ops note in
+  `kb/README.md` about re-running `python -m kb.ingest` after editing cards. Nothing in
+  `ARCHITECTURE.md` — no digest schema, API shape, or tier boundary changed.
+- **Tests** — `pytest -q` in `engine/`: **29 passed** (25 pre-existing + 4 new), fully
+  offline (`COACH_DISABLE_LLM=1`, HashingEmbedder, no network). New tests: (1) a card
+  matching the demo digest's patterns shows up in the system prompt for both
+  `run_session` and `run_conversation`; (2) with no KB index, the system prompt is
+  byte-identical to a hand-reconstructed pre-ticket expected string (regression proof of
+  the safety property); (3) role mapping — a `role: mid` and a `role: any` card both
+  retrieve for a MIDDLE-role digest, a `role: adc` card does not; (4) the full
+  TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY → top/jungle/mid/adc/support table, plus the
+  unmapped-role fallback. Manual smoke (not in the suite): ingested the real `kb/` (9
+  cards, forced hashing embedder), ran the coach on `DEMO_DIGEST` with a real Claude
+  call — 3 relevant cards retrieved, reply reflected their content (resetting after
+  kills, minimap discipline) in the coach's own voice with no citation. Web gates
+  untouched (no `app/` changes) — not re-run.
+- **Risks / watch-outs** — (1) **Found, not fixed, out of scope**: the real
+  `GeminiEmbedder` is currently broken — `google.genai` 404s on
+  `models/text-embedding-004` ("not found for API version v1beta"), so prod-mode
+  ingestion (`GEMINI_API_KEY` set, no `KB_EMBEDDER=hashing` override) will fail today.
+  This predates this ticket and isn't part of its scope (`ARCHITECTURE.md`/embedder
+  config, not retrieval wiring) — flagging for a follow-up ticket since it blocks
+  real (non-hashing) retrieval quality in prod until fixed. (2) `engine/kb_index.json`
+  now exists on disk (gitignored, derived) from the manual-smoke ingest — harmless, and
+  matches the product's actual post-ticket state (cards should be live), but future devs
+  should `python -m kb.ingest` again after pulling if they want a fresh index. (3) No
+  dimension filter in v1 (by design, per ticket) means retrieval leans entirely on
+  role + semantic/lexical match — if card volume grows a lot before a dimension
+  pre-classifier lands, off-target retrievals become more likely; not a concern at the
+  current ~9-card corpus.
+- **Verify** — `cd engine && .venv\Scripts\python -m pytest -q` → 29 passed. To see the
+  live effect: `set COACH_DISABLE_LLM=1 && python -m kb.ingest` (offline hashing
+  ingest) from `engine/`, then run a coaching session against `DEMO_DIGEST` (e.g. via
+  `scripts/run_coaching_session.py` with a fixture, or `coach.run_session(DEMO_DIGEST,
+  llm)` directly) and confirm the system prompt contains a "COACH'S PLAYBOOK" section
+  and the reply's advice lines up with an ingested card without naming it.
+
+---
+
+## Review — Claude Code, 2026-07-02 (gate pass)
+
+**Verdict: approved with one reviewer fix applied at the gate.** (Executed by Sonnet 5;
+ticket owner claude — engine lane.) Implementation is faithful to the spec: query builder
+speaks the cards' `Retrieve on:` vocabulary, role map + unmapped fallback correct,
+`## {c['text']}` is a smart reuse of `Record.text`'s `{title}\n\n{body}` shape, and the
+byte-identical no-index regression test hand-reconstructs the pre-ticket prompt — the
+safety property is *proven*, not asserted. Gates re-run independently: 29/29 before my
+fix, docs notes in place, scope clean (no contract files touched).
+
+**Reviewer fix (applied directly — one guard + one test, now 30/30):** retrieval was
+unguarded, so in prod (`GEMINI_API_KEY` set) a failing embedder call — network, quota,
+key — would crash the whole coaching turn. The safety property held for a *missing
+index* but not a *failing embedder*. `_playbook_block` now catches, logs a warning, and
+degrades to the no-playbook prompt; `test_retrieval_failure_degrades_to_no_playbook`
+locks it in. The KB can now never break coaching, full stop.
+
+**Follow-up filed:** [[ENG-002-fix-gemini-embedder]] — the pre-existing
+`text-embedding-004` 404 found during the manual smoke. Until it's fixed, prod retrieval
+quality is capped at the hashing embedder (lexical overlap), which the cards' `Retrieve
+on:` lines were deliberately written to serve — so RAG is live and useful today, just
+not yet semantic.
+
+**Remaining for Juan:** manual smoke per **Verify**, then flip `status: done`.

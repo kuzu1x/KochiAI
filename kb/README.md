@@ -99,6 +99,10 @@ one more step. Pass = you can point to the nearest threat. Fail = you moved with
 The last `Retrieve on:` line is optional but helpful — it's a hint for which digest signals should
 pull this card. Don't agonize over it; I tune retrieval on my side.
 
+**After editing/adding cards, re-ingest so the coach sees them:** `python -m kb.ingest` from
+`engine/` (needs `GEMINI_API_KEY` set in prod so the index and query embedders match; offline
+dev without a key falls back to the deterministic hashing embedder).
+
 ---
 
 ## How to author one (the workflow)

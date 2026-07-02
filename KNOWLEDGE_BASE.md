@@ -70,7 +70,9 @@ Three grounding sources, in priority order:
 1. **Player match data** — injected, structured, from the Riot API. The model can't
    hallucinate stats it's handed. This is ground truth about *what happened*.
 2. **The KB (RAG)** — retrieved fundamentals/fixes for the diagnosed leak. Ground truth about
-   *what good looks like*.
+   *what good looks like*. **Status: wired 2026-07-02 (ENG-001).** `coach.py` retrieves on
+   champion/role/win-loss/lane-diff/pattern signals and injects a PLAYBOOK block into the
+   grounded system prompt when there are hits; zero hits = no block, prompt unchanged.
 3. **Google-grounding (Gemini `google_search` tool) — narrow use only.** Reserved for
    patch/meta freshness ("what changed in 26.X"). It is a deliberate, **billed** tool
    (~$35/1k grounded queries), not ambient web access — and it must **not** fire in the

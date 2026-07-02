@@ -150,5 +150,9 @@ separate CLI session, not Qwen — lane note for the division-of-labor discussio
   (deprecated on runners, forced to 24). Cosmetic; fix whenever by bumping
   `checkout`/`setup-node`/`setup-python` majors. Same note: consider `node-version: 22`
   for the web job before Node 20 EOL (April 2026 already passed for active support).
-- **Remaining for Juan:** flip `status: done`; optionally enable branch protection /
-  required checks on `main` in repo settings (out of scope here, needs your account).
+- **Remaining for Juan:** flip `status: done`.
+- 📝 **Branch protection: attempted 2026-07-02, blocked by GitHub plan** — required
+  status checks on a *private* repo need GitHub Pro (or make the repo public; it stays
+  private — it holds the KB/notes moat). Revisit if either changes. Until then CI still
+  runs on every push; it just can't hard-block a merge. Discipline: check Actions is
+  green before merging to main.

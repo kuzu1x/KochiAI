@@ -1,21 +1,40 @@
 ---
 id: mid-passive-wave-freeze
-title: How and when to freeze your wave, from a passive standpoint.
+title: Freezing the wave to survive a losing matchup
 layer: role
-dimension: micro
+dimension: economy
 role: mid
 rank_band: iron-gold
 volatility: evergreen
-patch:
-source: VOD (explains wave management + own theory)
+patch: null
+source: "VOD study + own mid-lane theory (Juan)"
 ---
 
-**What it is.** Freezing the wave. Usually, freezing the wave is putting it onto an state where it is in your side of the lane, just in the walls for before the bush, but the turret can't hit it. Now, minions are completely frozen there, since your wave arrives and they start fighting just as normal. Into a bad matchup, this means that your opponent has to over extend and get close to you if they want to CS. This is great to set up a gank or level up with less risk until you hit your power spike and can trade back. 
+**What it is.** Holding the wave still on YOUR side of the lane — just outside your
+turret's range, around the wall before your bush — so the minions keep fighting there
+and the lane never pushes. A freeze only holds if the enemy wave stays bigger than
+yours (roughly 3–4 extra caster minions): you stop attacking the wave and take each CS
+at the last possible second. Now your opponent has to walk past the middle of the lane,
+close to you and far from help, every time they want a minion.
 
-**Why it keeps you stuck (Iron–Gold).** If you do not know when to play passively and set up a freeze, so you can wait for your power-spike, take better trades and deny CS to your opponents, you are going to lose most match-ups that hard counter your champion or against opponents that are better than you mechanically. 
+**Why it keeps you stuck (Iron–Gold).** In a matchup that counters you — or against
+someone mechanically better — fighting for the wave is how you die. At this rank
+players don't recognize a lost lane early: they keep shoving, keep trading from behind,
+and bleed CS, health, and deaths until it "randomly" becomes 0/4. Freezing is how you
+say: *I don't win this now, so you take all the risk while I scale to my power spike.*
 
-**What good looks like.** You will take the minion aggro and bring the wave to your side, just where the turret doesn't hit them. The perfect point would be just in front of the wall that leads to the bush. There, wait until your wave arrives, take some damage from your opponent if necessary, and rest when the wave is on your side. After that, start setting up the plays that will escalate into the opportunity of you winning the lane. 
+**What good looks like.** Let the enemy wave build up, tank minion aggro to drag it to
+your freeze spot, then last-hit only. Your opponent has to overextend to farm — that is
+a free gank window for your jungler. Know what ends it: if they hard-shove the whole
+wave into your turret, the freeze is broken — let it reset and set it up again. And a
+freeze is a trade: while you hold the lane you are not roaming, so don't freeze when
+your team needs you at an objective.
 
-**The pass/fail fix.** Pass = You recognize losing matchups, whether mechanically or in a champion based context, and decide to set up the freeze and play into the long run. Fail = You keep pushing waves or over extending, losing CS, resources and it leads up to you losing the lane.   
+**The pass/fail fix.** Next losing lane: hold the wave on your side for two straight
+minutes by last-hitting only. Pass = the wave never crashed into your turret and you
+kept collecting last-hits. Fail = you attacked the wave and pushed it, or you got zoned
+so far off the wave that you lost XP range.
 
-**Retrieve on:** (optional) digest signals / question phrasings that should pull this card.
+**Retrieve on:** losing lane, negative cs_diff / gold_diff at 10–15, deaths in mid_lane
+while behind, "hard counter", "can't farm", "how do I play a losing matchup", freeze,
+wave management.

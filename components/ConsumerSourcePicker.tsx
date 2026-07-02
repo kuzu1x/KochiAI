@@ -25,22 +25,26 @@ export default function ConsumerSourcePicker({
 }: ConsumerSourcePickerProps) {
   return (
     <section className="consumer-source-panel" aria-label="Consumer game source">
-      <div className="consumer-source-tabs" role="group" aria-label="Consumer game source mode">
+      <div className="consumer-source-choices" role="group" aria-label="Consumer game source mode">
         <button
           aria-pressed={consumerSource === "demo"}
-          className={consumerSource === "demo" ? "active" : ""}
+          className={`text-action source-choice${consumerSource === "demo" ? " active" : ""}`}
           onClick={() => setConsumerSource("demo")}
           type="button"
         >
-          Demo
+          Reviewing the{" "}
+          <span className={consumerSource === "demo" ? "source-highlight" : ""}>demo game</span>
         </button>
+        <span className="choice-sep" aria-hidden="true">
+          ·
+        </span>
         <button
           aria-pressed={consumerSource === "riot"}
-          className={consumerSource === "riot" ? "active" : ""}
+          className={`text-action source-choice${consumerSource === "riot" ? " active" : ""}`}
           onClick={() => setConsumerSource("riot")}
           type="button"
         >
-          Riot ID
+          <em>analyze your own</em>
         </button>
       </div>
 
@@ -75,12 +79,12 @@ export default function ConsumerSourcePicker({
             }}
             type="button"
           >
-            Connect Riot ID
+            Analyze
           </button>
         </div>
       ) : (
         <button
-          className="secondary-button consumer-demo-button"
+          className="primary-action consumer-demo-button"
           disabled={isSending}
           onClick={() => {
             onSendMessage("Review this demo game and give me the diagnosis.", {

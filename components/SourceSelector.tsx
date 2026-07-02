@@ -64,25 +64,27 @@ export default function SourceSelector({
         <div className="dev-control-bar">
           <div className="mode-row" role="tablist" aria-label="Game source mode">
             <button
-              className={mode === "demo" ? "mode active" : "mode"}
+              className={`text-action mode-tab${mode === "demo" ? " active" : ""}`}
               onClick={() => selectSourceMode("demo")}
               type="button"
             >
-              Demo
+              demo
             </button>
+            <span className="tab-sep" aria-hidden="true">·</span>
             <button
-              className={mode === "cached" ? "mode active" : "mode"}
+              className={`text-action mode-tab${mode === "cached" ? " active" : ""}`}
               onClick={() => selectSourceMode("cached")}
               type="button"
             >
-              Cached
+              cached
             </button>
+            <span className="tab-sep" aria-hidden="true">·</span>
             <button
-              className={mode === "riot" ? "mode active" : "mode"}
+              className={`text-action mode-tab${mode === "riot" ? " active" : ""}`}
               onClick={() => selectSourceMode("riot")}
               type="button"
             >
-              Riot ID
+              riot id
             </button>
           </div>
 
@@ -106,19 +108,20 @@ export default function SourceSelector({
           <div className="tier-toggle" role="group" aria-label="Coaching tier">
             <button
               aria-pressed={tier === 1}
-              className={tier === 1 ? "active" : ""}
+              className={`text-action tier-tab${tier === 1 ? " active" : ""}`}
               onClick={() => setTier(1)}
               type="button"
             >
-              Tier 1
+              t1
             </button>
+            <span className="tab-sep" aria-hidden="true">·</span>
             <button
               aria-pressed={tier === 2}
-              className={tier === 2 ? "active" : ""}
+              className={`text-action tier-tab${tier === 2 ? " active" : ""}`}
               onClick={() => setTier(2)}
               type="button"
             >
-              Tier 2
+              t2
             </button>
           </div>
         </div>

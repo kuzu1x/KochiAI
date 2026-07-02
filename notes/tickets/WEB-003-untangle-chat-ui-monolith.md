@@ -2,7 +2,7 @@
 id: WEB-003
 title: Untangle the chat UI monolith — split page.tsx into components/hooks/lib
 owner: qwen
-status: ready
+status: in_progress
 priority: p1
 created: 2026-07-01
 updated: 2026-07-01
@@ -112,6 +112,48 @@ Guidance:
 ## Notes / observations (append during work)
 
 —
+
+---
+
+## Review — Claude Code, 2026-07-01 (engineering pass)
+
+**Verdict: solid execution, approve after two one-line fixes.** Structure matches the
+spec, the extraction is faithful (move-not-rewrite was followed), and the gates pass:
+
+- ✅ `npx tsc --noEmit` clean; `npm test` 16/16 green, **test files untouched**.
+- ✅ `globals.css` untouched. No new dependencies. No keys in client code.
+- ✅ localStorage keys, the `slice(-200)` cap, reduced-motion intro handling — preserved.
+- ✅ `buildChatPayload` is a faithful port incl. dev-gating of `tier`/`model`,
+  `conversation_id` threading, demo/cached/riot branches, `web_mock` mapping, 429 quota.
+- ✅ `page.tsx` 1,358 → 225 lines (over the ~150 target: the dev-panel-switcher JSX
+  could still move into a component; acceptable).
+
+**Deviations found (none breaking, listed by priority):**
+
+1. 🔧 **Cached-session label regression** — `useChatSession` hard-codes
+   `cachedMatch: undefined` into `makeSession`/`buildChatPayload`, while `page.tsx`
+   computes the real one and never passes it. Original labeled the active session
+   `describeMatch(cachedMatch)` ("Yone MIDDLE - Loss - 15/11/3"); now cached-mode
+   sessions show the raw match id. Dev-only, cosmetic. **Fix: thread `cachedMatch`
+   through the hook args.**
+2. 🔧 **Auto-load on switching to "cached" dropped** — original also called
+   `loadMatches()` when the source mode flipped to `cached` with an empty list
+   (old page.tsx:998); `SourceSelector.selectSourceMode` only sets the mode. Low
+   impact (entering dev mode already loads, manual button exists) but it was the
+   retry path after a failed first load. **Fix: restore the conditional in
+   `selectSourceMode`.**
+3. 📝 **Behavior change, recommend KEEPING:** validation errors ("Enter your Riot
+   ID…", "Pick a cached match first…") were originally thrown → shown as generic
+   "Kochi hit a snag" with the detail hidden in consumer mode (user got no actionable
+   info). New code returns the string and shows the actionable message as the bubble.
+   A deviation from "no behavior change" — but a strict revert would restore a UX bug.
+   Juan's call at the gate.
+4. 📝 Trivial: dev-mode error detail dropped the `"Engine error: "` prefix;
+   `IterationPanel` is a pass-through alias of `SourceSelector` (could collapse later).
+
+**Process gaps (for next time):** status was left `in_progress` (never moved to
+`in_review`), no completion report appended (AGENTS.md §6), and the work was left
+uncommitted.
 
 ---
 

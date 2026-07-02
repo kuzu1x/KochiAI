@@ -339,6 +339,16 @@ function parseConversationRecall(value: unknown): ConversationRecall | null {
   };
 }
 
+function recallMessagesFromConversation(conversation: ConversationRecall): ChatMessage[] {
+  return conversation.messages.map((message) => ({
+    id: `recall-${conversation.id}-${message.id}`,
+    role: message.role,
+    content: message.content,
+    matchId: conversation.matchId,
+    conversationId: conversation.id,
+  }));
+}
+
 function conversationLabel(slot: RecallSlot) {
   return slot === "left" ? "Conversation A" : "Conversation B";
 }
@@ -406,6 +416,14 @@ export default function Home() {
     left: null,
     right: null,
   });
+  const [recallMessages, setRecallMessages] = useState<Record<RecallSlot, ChatMessage[]>>({
+    left: [],
+    right: [],
+  });
+  const [recallDrafts, setRecallDrafts] = useState<Record<RecallSlot, string>>({
+    left: "",
+    right: "",
+  });
   const [recallErrors, setRecallErrors] = useState<Record<RecallSlot, string | null>>({
     left: null,
     right: null,
@@ -413,6 +431,14 @@ export default function Home() {
   const [recallLoading, setRecallLoading] = useState<Record<RecallSlot, boolean>>({
     left: false,
     right: false,
+  });
+  const [recallSending, setRecallSending] = useState<Record<RecallSlot, boolean>>({
+    left: false,
+    right: false,
+  });
+  const [recallQuotaMessages, setRecallQuotaMessages] = useState<Record<RecallSlot, string | null>>({
+    left: null,
+    right: null,
   });
   const [hasLoadedLocalState, setHasLoadedLocalState] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
@@ -527,9 +553,17 @@ export default function Home() {
       }
 
       setRecallConversations((current) => ({ ...current, [slot]: conversation }));
+      setRecallMessages((current) => ({
+        ...current,
+        [slot]: recallMessagesFromConversation(conversation),
+      }));
       setRecallInputs((current) => ({ ...current, [slot]: String(conversation.id) }));
+      setRecallDrafts((current) => ({ ...current, [slot]: "" }));
+      setRecallQuotaMessages((current) => ({ ...current, [slot]: null }));
     } catch (error) {
       setRecallConversations((current) => ({ ...current, [slot]: null }));
+      setRecallMessages((current) => ({ ...current, [slot]: [] }));
+      setRecallQuotaMessages((current) => ({ ...current, [slot]: null }));
       setRecallErrors((current) => ({
         ...current,
         [slot]: error instanceof Error ? error.message : "Could not load that conversation.",
@@ -539,23 +573,147 @@ export default function Home() {
     }
   }
 
-  function continueConversation(conversation: ConversationRecall) {
-    const recalledMessages: ChatMessage[] = conversation.messages.map((message) => ({
-      id: `recall-${conversation.id}-${message.id}`,
-      role: message.role,
-      content: message.content,
-      matchId: conversation.matchId,
-      conversationId: conversation.id,
-    }));
+  async function sendRecallMessage(slot: RecallSlot) {
+    const conversation = recallConversations[slot];
+    const cleanMessage = recallDrafts[slot].trim();
 
-    setQuotaMessage(null);
-    setActiveSession({
-      kind: conversation.matchId ? "match" : "demo",
-      label: `Conversation ${conversation.id}`,
+    if (!conversation || cleanMessage.length === 0 || recallSending[slot]) {
+      return;
+    }
+
+    const previousMessages =
+      recallMessages[slot].length > 0
+        ? recallMessages[slot]
+        : recallMessagesFromConversation(conversation);
+    const userMessage: ChatMessage = {
+      id: makeId(`recall-${slot}-user`),
+      role: "user",
+      content: cleanMessage,
       matchId: conversation.matchId,
       conversationId: conversation.id,
-    });
-    setMessages(recalledMessages.length > 0 ? recalledMessages : starterMessages);
+    };
+
+    setRecallMessages((current) => ({
+      ...current,
+      [slot]: [...previousMessages, userMessage],
+    }));
+    setRecallDrafts((current) => ({ ...current, [slot]: "" }));
+    setRecallSending((current) => ({ ...current, [slot]: true }));
+
+    try {
+      const activeModel = modelOverride !== "default" ? modelOverride : undefined;
+      const payload: ChatPayload = {
+        message: cleanMessage,
+        history: chatHistory(previousMessages),
+        conversationId: conversation.id,
+        tier,
+      };
+      if (activeModel) {
+        payload.model = activeModel;
+      }
+
+      if (conversation.matchId === null || conversation.matchId.startsWith("DEMO_")) {
+        payload.useDemoDigest = true;
+      } else {
+        payload.matchId = conversation.matchId;
+        payload.useDemoDigest = false;
+      }
+
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json()) as ChatResponse;
+
+      if (response.status === 429) {
+        const limitMessage =
+          data.reply ?? data.error ?? "You've hit today's limit. It resets tomorrow.";
+        setRecallQuotaMessages((current) => ({
+          ...current,
+          [slot]: "Daily limit reached. It resets tomorrow.",
+        }));
+        setRecallMessages((current) => ({
+          ...current,
+          [slot]: [
+            ...current[slot],
+            {
+              id: makeId(`recall-${slot}-limit`),
+              role: "assistant",
+              source: "quota_limit",
+              content: limitMessage,
+              matchId: data.matchId ?? conversation.matchId,
+              conversationId: data.conversationId ?? conversation.id,
+              model: data.model ?? null,
+            },
+          ],
+        }));
+        return;
+      }
+
+      if (!response.ok || !data.reply) {
+        throw new Error(data.error ?? "Kochi could not answer.");
+      }
+
+      const matchId = data.matchId ?? conversation.matchId;
+      const conversationId = data.conversationId ?? conversation.id;
+      const source = data.source === "web_mock" ? "engine_error" : data.source;
+
+      setRecallQuotaMessages((current) => ({ ...current, [slot]: null }));
+      setRecallConversations((current) => {
+        const currentConversation = current[slot];
+        if (!currentConversation) {
+          return current;
+        }
+
+        return {
+          ...current,
+          [slot]: {
+            ...currentConversation,
+            matchId,
+          },
+        };
+      });
+      setRecallMessages((current) => ({
+        ...current,
+        [slot]: [
+          ...current[slot],
+          {
+            id: makeId(`recall-${slot}-assistant`),
+            role: "assistant",
+            content: data.reply,
+            source,
+            matchId,
+            conversationId,
+            model: data.model ?? null,
+          },
+        ],
+      }));
+    } catch (error) {
+      const rawError =
+        error instanceof Error ? `Engine error: ${error.message}` : "Engine error: Kochi could not answer.";
+
+      setRecallQuotaMessages((current) => ({ ...current, [slot]: null }));
+      setRecallMessages((current) => ({
+        ...current,
+        [slot]: [
+          ...current[slot],
+          {
+            id: makeId(`recall-${slot}-error`),
+            role: "assistant",
+            source: "engine_error",
+            content: "Kochi hit a snag, try again.",
+            conversationId: conversation.id,
+            matchId: conversation.matchId,
+            error: rawError,
+          },
+        ],
+      }));
+    } finally {
+      setRecallSending((current) => ({ ...current, [slot]: false }));
+    }
   }
 
   async function sendMessage(
@@ -824,6 +982,17 @@ export default function Home() {
     }
   }
 
+  function handleRecallComposerKeyDown(slot: RecallSlot, event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || event.key !== "Enter" || event.shiftKey) {
+      return;
+    }
+
+    event.preventDefault();
+    if (recallConversations[slot] && recallDrafts[slot].trim().length > 0 && !recallSending[slot]) {
+      void sendRecallMessage(slot);
+    }
+  }
+
   function selectSourceMode(nextMode: SourceMode) {
     setMode(nextMode);
     if (nextMode === "cached" && matches.length === 0) {
@@ -833,6 +1002,10 @@ export default function Home() {
 
   function renderRecallSlot(slot: RecallSlot, label: string) {
     const conversation = recallConversations[slot];
+    const slotMessages = recallMessages[slot];
+    const canContinue =
+      Boolean(conversation) && recallDrafts[slot].trim().length > 0 && !recallSending[slot];
+    const turnCount = slotMessages.length > 0 ? slotMessages.length : conversation?.messages.length ?? 0;
 
     return (
       <section className="recall-column" aria-label={label} key={slot}>
@@ -870,48 +1043,82 @@ export default function Home() {
 
         {recallErrors[slot] ? <p className="inline-error">{recallErrors[slot]}</p> : null}
 
-        {conversation ? (
-          <div className="recall-result">
+        <div className="recall-chat-frame">
+          {conversation ? (
             <div className="recall-summary">
               <div className="recall-meta">
                 <code>conversation_id: {conversation.id}</code>
                 <code>match_id: {debugValue(conversation.matchId)}</code>
-                <span>{conversationTurnCount(conversation.messages.length)}</span>
+                <span>{conversationTurnCount(turnCount)}</span>
                 <span>{formatConversationTime(conversation.createdAt)}</span>
               </div>
-              <button
-                className="primary-action recall-continue"
-                disabled={isSending}
-                onClick={() => continueConversation(conversation)}
-                type="button"
-              >
-                Continue
+            </div>
+          ) : null}
+
+          <div className="recall-chat-panel">
+            {conversation && slotMessages.length > 0 ? (
+              <VirtualChat
+                isThinking={recallSending[slot]}
+                messages={slotMessages}
+                viewMode="dev"
+              />
+            ) : (
+              <div className="recall-placeholder">
+                <span>{conversation ? "No turns stored yet." : "Load a conversation ID."}</span>
+              </div>
+            )}
+          </div>
+
+          <form
+            className="composer recall-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void sendRecallMessage(slot);
+            }}
+          >
+            <label className="sr-only" htmlFor={`recall-input-${slot}`}>
+              Continue {label}
+            </label>
+            <div className="input-row recall-input-row">
+              <textarea
+                disabled={!conversation}
+                id={`recall-input-${slot}`}
+                onChange={(event) =>
+                  setRecallDrafts((current) => ({
+                    ...current,
+                    [slot]: event.target.value,
+                  }))
+                }
+                onKeyDown={(event) => handleRecallComposerKeyDown(slot, event)}
+                placeholder={
+                  conversation ? "Ask a follow-up on this conversation..." : "Load a conversation first..."
+                }
+                rows={2}
+                value={recallDrafts[slot]}
+              />
+              <button disabled={!canContinue} type="submit">
+                <span>Continue</span>
+                <svg aria-hidden="true" className="send-icon" viewBox="0 0 24 24">
+                  <path d="M5 12h12" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
               </button>
             </div>
-
-            <div className="recall-transcript">
-              {conversation.messages.length > 0 ? (
-                conversation.messages.map((message) => (
-                  <article className={`recall-turn ${message.role}`} key={message.id}>
-                    <span>{message.role === "assistant" ? "Kochi" : "You"}</span>
-                    <p>{message.content}</p>
-                  </article>
-                ))
-              ) : (
-                <p className="recall-empty">No turns stored yet.</p>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="recall-placeholder">
-            <span>Load a conversation ID.</span>
-          </div>
-        )}
+            {recallQuotaMessages[slot] ? (
+              <p className="limit-note" aria-live="polite">
+                {recallQuotaMessages[slot]}
+              </p>
+            ) : null}
+          </form>
+        </div>
       </section>
     );
   }
 
-  const appClassName = `app-shell ${viewMode === "consumer" ? "consumer-shell" : "dev-shell"}`;
+  const isDevRecallPanel = viewMode === "dev" && devPanel !== "iteration";
+  const appClassName = `app-shell ${viewMode === "consumer" ? "consumer-shell" : "dev-shell"}${
+    isDevRecallPanel ? " dev-recall-shell" : ""
+  }`;
   const activeDevPanel = devPanels[devPanel];
   const activeRecallSlots: readonly RecallSlot[] = devPanel === "ab" ? recallSlots : ["left"];
 
@@ -925,6 +1132,14 @@ export default function Home() {
             <a className="brand-logo" href="/" aria-label="Ask Kochi home">
               <img alt="Ask Kochi" src="/askkochilogo.png?v=ko19-logo-mask" />
             </a>
+            <div className="brand-nav-links">
+              <a className="brand-nav-link" href="#" onClick={(e) => e.preventDefault()}>
+                Blog
+              </a>
+              <a className="brand-nav-link" href="#" onClick={(e) => e.preventDefault()}>
+                Dashboard
+              </a>
+            </div>
           </nav>
 
           <div className="dev-toolbar" aria-label="Developer view controls">
@@ -1022,7 +1237,10 @@ export default function Home() {
           ) : null}
 
           {viewMode === "dev" ? (
-            <section className="source-panel" aria-label="Developer review tools">
+            <section
+              className={`source-panel ${devPanel === "iteration" ? "iteration-tools" : "recall-tools"}`}
+              aria-label="Developer review tools"
+            >
               <div className="dev-mode-header">
                 <div className="dev-mode-switch" role="group" aria-label="Developer tool mode">
                   {(Object.keys(devPanels) as DevPanel[]).map((panel) => (
@@ -1040,8 +1258,8 @@ export default function Home() {
                 <p className="dev-mode-note">{activeDevPanel.description}</p>
               </div>
 
-              <div className="dev-panel-body">
-                {devPanel === "iteration" ? (
+              {devPanel === "iteration" ? (
+                <div className="dev-panel-body">
                   <div className="iteration-panel">
                     <div className="dev-control-bar">
                       <div className="mode-row" role="tablist" aria-label="Game source mode">
@@ -1189,60 +1407,64 @@ export default function Home() {
 
                     {matchesError ? <p className="inline-error">{matchesError}</p> : null}
                   </div>
-                ) : (
-                  <div
-                    className={`conversation-recall ${devPanel === "recall" ? "single-recall" : "ab-recall"}`}
-                    aria-label={devPanel === "recall" ? "Conversation recall" : "Conversation comparison"}
-                  >
-                    <div className="recall-columns">
-                      {activeRecallSlots.map((slot) =>
-                        renderRecallSlot(slot, devPanel === "recall" ? "Conversation ID" : conversationLabel(slot)),
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+                </div>
+              ) : null}
             </section>
           ) : null}
         </header>
 
-        <section className="chat-panel" aria-label="Kochi chat">
-          <VirtualChat
-            isThinking={isSending}
-            messages={messages}
-            scrollContainerRef={chatScrollRef}
-            viewMode={viewMode}
-          />
-        </section>
-
-        <footer className="chat-footer">
-          <form className="composer" onSubmit={handleSubmit}>
-            <label className="sr-only" htmlFor="kochi-input">
-              What can Kochi assist you with today?
-            </label>
-            <div className="input-row">
-              <textarea
-                id="kochi-input"
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={handleComposerKeyDown}
-                placeholder="Ask a follow-up about the current review..."
-                rows={2}
-                value={draft}
-              />
-              <button aria-label="Send message" disabled={!canSend} type="submit">
-                <svg aria-hidden="true" className="send-icon" viewBox="0 0 24 24">
-                  <path d="M5 12h12" />
-                  <path d="m13 6 6 6-6 6" />
-                </svg>
-              </button>
+        {isDevRecallPanel ? (
+          <section
+            className={`recall-workspace ${devPanel === "recall" ? "single-recall" : "ab-recall"}`}
+            aria-label={devPanel === "recall" ? "Conversation recall" : "Conversation comparison"}
+          >
+            <div className="recall-columns">
+              {activeRecallSlots.map((slot) =>
+                renderRecallSlot(slot, devPanel === "recall" ? "Conversation ID" : conversationLabel(slot)),
+              )}
             </div>
-            {quotaMessage ? (
-              <p className="limit-note" aria-live="polite">
-                {quotaMessage}
-              </p>
-            ) : null}
-          </form>
-        </footer>
+          </section>
+        ) : (
+          <>
+            <section className="chat-panel" aria-label="Kochi chat">
+              <VirtualChat
+                isThinking={isSending}
+                messages={messages}
+                scrollContainerRef={chatScrollRef}
+                viewMode={viewMode}
+              />
+            </section>
+
+            <footer className="chat-footer">
+              <form className="composer" onSubmit={handleSubmit}>
+                <label className="sr-only" htmlFor="kochi-input">
+                  What can Kochi assist you with today?
+                </label>
+                <div className="input-row">
+                  <textarea
+                    id="kochi-input"
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    placeholder="Ask a follow-up about the current review..."
+                    rows={2}
+                    value={draft}
+                  />
+                  <button aria-label="Send message" disabled={!canSend} type="submit">
+                    <svg aria-hidden="true" className="send-icon" viewBox="0 0 24 24">
+                      <path d="M5 12h12" />
+                      <path d="m13 6 6 6-6 6" />
+                    </svg>
+                  </button>
+                </div>
+                {quotaMessage ? (
+                  <p className="limit-note" aria-live="polite">
+                    {quotaMessage}
+                  </p>
+                ) : null}
+              </form>
+            </footer>
+          </>
+        )}
       </main>
     </>
   );

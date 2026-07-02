@@ -60,10 +60,10 @@ Current web fonts:
 
 ## Navbar
 
-MVP navbar is logo-only. Put the Kochi logo at the top of the experience; do not
-repeat "Ask Kochi" as a large hero title on the same first screen. Development
-controls may exist, but they should not visually compete with the logo in the
-consumer UI.
+Standard top bar: logo on the left, navigation links (Blog, Dashboard) on the
+right. Use the liquid-glass treatment from the style system. Do not repeat "Ask
+Kochi" as a large hero title on the same first screen. Development controls may
+exist, but they should not visually compete with the navbar in the consumer UI.
 
 ## Chat UI
 

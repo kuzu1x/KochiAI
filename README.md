@@ -1,5 +1,7 @@
 # KochiAI
 
+[![CI](https://github.com/kuzu1x/KochiAI/actions/workflows/ci.yml/badge.svg)](https://github.com/kuzu1x/KochiAI/actions/workflows/ci.yml)
+
 The personal AI esports coach.
 
 ## Local prototype

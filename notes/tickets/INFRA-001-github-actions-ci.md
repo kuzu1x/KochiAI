@@ -2,7 +2,7 @@
 id: INFRA-001
 title: CI — GitHub Actions running engine + web gates on every push
 owner: qwen
-status: ready
+status: in_review
 priority: p1
 created: 2026-07-01
 updated: 2026-07-02
@@ -92,9 +92,38 @@ No engine or requirements edits expected — if one seems needed, stop and flag 
 
 ## Completion report (append when moving to in_review — AGENTS.md §6)
 
-- **What I did** —
-- **How** —
-- **What I touched** —
-- **Tests** —
-- **Risks / watch-outs** —
-- **Verify** —
+- **What I did** — Added the GitHub Actions CI workflow exactly per the plan: two
+  independent jobs (`web`, `engine`) that run on every push and on PRs targeting `main`.
+  No engine/web feature changes; no requirements.txt edit needed (pytest + httpx were
+  already there, as pre-flighted). Added a one-line CI badge to the README.
+- **How** — `web` job: checkout, Node 20 with npm cache, `npm ci`, `npx tsc --noEmit`,
+  `npm test`. `engine` job: checkout, Python 3.12 with pip cache, `pip install -r
+  engine/requirements.txt`, `pytest` with `working-directory: engine` (required — the
+  engine uses flat top-level imports that only resolve when CWD = `engine/`).
+  `COACH_DISABLE_LLM=1` / `COACH_QUOTA_DISABLED=1` set at the job level as harmless
+  belt-and-braces; `engine/conftest.py` already sets these plus a throwaway SQLite
+  `DATABASE_URL` before any test import, so the suite needs zero secrets either way.
+- **What I touched** — New file `.github/workflows/ci.yml`. One-line addition to
+  `README.md` (CI badge). No `ARCHITECTURE.md` impact — nothing here touches a data
+  model, digest schema, or API shape.
+- **Tests** — Ran the exact CI commands locally to confirm the gates are real before
+  handing this off:
+  - `npx tsc --noEmit` → clean.
+  - `npm test` (vitest) → 4 files, 16/16 passed.
+  - `pytest -q` from `engine/` (via `engine/.venv`) → 25/25 passed, fully offline, no
+    keys/network touched.
+  - Gate check: temporarily broke one assertion in `engine/test_db.py`
+    (`test_player_and_profile_created_together`), reran pytest, confirmed a real
+    failure (`1 failed, 24 passed`, exit code 1), then reverted the file — `git diff`
+    on it is empty, confirmed via `git status --short`.
+- **Risks / watch-outs** — This can only be fully proven by pushing and watching the
+  Actions run on GitHub; local command parity is strong evidence but not the same as
+  runners actually going green (npm/pip caches, ubuntu-latest environment specifics).
+  Per the ticket's process note, I left the tree uncommitted — need you (Juan) to say
+  go-ahead on a push, or take the workflow file and push it yourself to watch the run.
+  Branch protection / required checks are explicitly out of scope here — that's a
+  GitHub settings change on your account after CI is proven green once.
+- **Verify** — After this is committed and pushed: open the repo's Actions tab, confirm
+  both `web` and `engine` jobs show green on the pushed commit, and that `engine` shows
+  no secrets were configured/used. Locally, anyone can reproduce with `npx tsc --noEmit
+  && npm test` from the repo root, and `pytest` from `engine/`.

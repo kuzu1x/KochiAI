@@ -2,7 +2,7 @@
 id: WEB-003.1
 title: Apply WEB-003 review fixes (cachedMatch label + cached auto-load)
 owner: qwen
-status: ready
+status: in_review
 priority: p1
 created: 2026-07-01
 updated: 2026-07-01
@@ -66,9 +66,19 @@ selectSourceMode()` now only calls `setMode(nextMode)`.
 
 ## Completion report (append when moving to in_review — AGENTS.md §6)
 
-- **What I did** —
-- **How** —
-- **What I touched** —
-- **Tests** —
-- **Risks / watch-outs** —
-- **Verify** —
+- **What I did** — Fixed the two review findings from WEB-003: (1) restored `cachedMatch`
+  label in the Active session display, (2) restored auto-load of matches when switching
+  source to "cached" with an empty list.
+- **How** — (1) Added `cachedMatch: CachedMatch | undefined` to `UseChatSessionArgs`,
+  passed it from `page.tsx`, read it from `argsRef.current` in `sendMessage`, and used it
+  in both `buildChatPayload` and `makeSession` call sites instead of `undefined`.
+  (2) Added a conditional `onLoadMatches()` call in `SourceSelector.selectSourceMode` when
+  `nextMode === "cached"` and `matches.length === 0`.
+- **What I touched** — `app/hooks/useChatSession.ts` (added CachedMatch import, arg, 2 call sites),
+  `app/page.tsx` (moved `cachedMatch` before hook call, passed it to useChatSession),
+  `components/SourceSelector.tsx` (auto-load in selectSourceMode). No other files changed.
+- **Tests** — `npm test` 16/16 pass, no test files touched. `npx tsc --noEmit` clean.
+- **Risks / watch-outs** — `cachedMatch` must be declared before `useChatSession` in page.tsx
+  (forward-ref issue). Already fixed by moving it above the hook call.
+- **Verify** — Dev mode → cached source → send a review should show "Yone MIDDLE - Loss - 15/11/3"
+  in the Active label. Switching to cached with empty list should auto-trigger `loadMatches()`.

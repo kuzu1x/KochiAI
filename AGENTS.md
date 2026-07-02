@@ -70,8 +70,7 @@ In Review and post the completion report (§6) on the ticket itself.
 
 ## 4. Division of labor
 
-Two agents, v0.1. Both used from their GUI surfaces (desktop/IDE app) — no CLI.
-Default ownership. Flexible, but stay in lane unless coordinating.
+Three agents. Default ownership below — flexible, but stay in lane unless coordinating.
 
 - **Claude Code — engine, architecture, product-soul, and bulk/content work.**
   Owns the Python engine end-to-end: the coaching system prompt, Match Digest extraction,
@@ -84,13 +83,27 @@ Default ownership. Flexible, but stay in lane unless coordinating.
   Next.js app scaffolding, chat UI, API routes, auth/session wiring, tests for the web
   layer. Turns specced tickets into working code fast.
 
+- **Qwen (CLI) — infra, scripts, and well-scoped utility work.**
+  Dev tooling, startup scripts, CI helpers, and any well-defined task that doesn't touch
+  the engine contract or the web architecture. Runs from the repo root on the CLI.
+  Good fit for: infra fixes, KB content at scale, automated jobs, repetitive-but-precise
+  tasks where a cheap fast model pays off.
+
 When a task crosses the web/engine seam (e.g. a feature that changes the digest schema),
 Claude Code defines the contract first, then Codex implements the web side against it.
+Qwen never touches the engine contract or the digest schema — if a ticket looks like it
+might, stop and flag it to Juan before proceeding.
 
-> Qwen Code (CLI) was evaluated and dropped for v0.1 — not worth the added coordination
-> and a CLI workflow at solo, nightly-build scale. Revisit when volume (KB content at
-> scale, automated jobs, many users) makes a cheaper bulk model worth the overhead, and
-> when GUI front-ends for it have matured.
+### Qwen — how to find your work
+
+1. **Start in the repo root** (`KochiAI/`) and run `AGENTS.md` first (you're reading it).
+2. **Also read `ARCHITECTURE.md`** — know what you must not break.
+3. **Open Notion** and search the Tickets database for tickets where **Owner = Qwen** and
+   **Status = Ready**. Pick the highest-priority one (P0 > P1 > P2 > P3).
+4. Read the full ticket. It will tell you exactly what to change and how to verify.
+5. Move the ticket to **In Progress** before you start.
+6. When done: move to **In Review** and post your completion report directly on the ticket
+   (see §6 for the required format). Do **not** move it to Done — that's Juan's gate.
 
 ---
 

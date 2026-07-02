@@ -1,7 +1,7 @@
 ---
 id: WEB-004
 title: Design system + de-button-ing — liquid-glass restyle, zero behavior change
-owner: unassigned
+owner: qwen
 status: ready
 priority: p1
 created: 2026-07-02
